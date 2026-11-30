@@ -270,6 +270,21 @@ test('mapEvent：审批是 session/event 的子类型', () => {
   assert.equal(v.elapsedMs, 2000);
 });
 
+test('doneAt：进过完成就留时间戳，不被后续事件抹掉', () => {
+  let s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'tool/call', data: { name: 'pwsh' } },
+    sessionId: 'd1',
+    now: NOW,
+  });
+  s = reduce(s, { type: 'session/event', data: { type: 'turn/end' }, now: NOW + 5000 });
+  assert.equal(s.phase, 'done');
+  assert.equal(statusView(s, DEFAULT_CONFIG, NOW + 5000).doneAt, NOW + 5000, '完成时间要能读出来');
+
+  const after = reduce(s, { type: 'session/event', data: { type: 'turn/start' }, now: NOW + 9000 });
+  assert.equal(statusView(after, DEFAULT_CONFIG, NOW + 9000).doneAt, NOW + 5000, '下一轮开始后仍保留上一轮的完成时刻');
+});
+
 test('statusView：完成短暂显示后回落待命', () => {
   const base = {
     sessionId: 'x',

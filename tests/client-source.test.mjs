@@ -60,6 +60,11 @@ test('client.cjs：用户手势预热音频', () => {
   assert.match(source, /primeAudio\(\);/, '在点击时真的调用一次');
 });
 
+test('client.cjs：完成音用 doneAt 时间戳判定', () => {
+  assert.match(source, /prevDoneAt/, '要记住上一次的完成时间');
+  assert.match(source, /doneAt > prevDone/, '时间戳变新才响，避免被后续事件覆盖而漏报');
+});
+
 test('client.cjs：响铃带音频时钟探针与实例 id', () => {
   assert.match(source, /INSTANCE_ID/, '多窗口要能分清是谁在响');
   assert.match(source, /clockDelta/, '要报音频时钟是否真的在走');

@@ -247,6 +247,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
+      const prevDoneAt = useRef(null);
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
 
@@ -302,25 +303,33 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const phase = view?.phase;
         const approval = summary?.approval ?? 0;
+        // 完成用时间戳判定：done 可能在两次轮询之间被下一条事件覆盖，只看 phase 会漏掉。
+        const doneAt = view?.doneAt || 0;
         const was = prevPhase.current;
         const prevAppr = prevApproval.current;
+        const prevDone = prevDoneAt.current;
         prevPhase.current = phase;
         prevApproval.current = approval;
+        prevDoneAt.current = doneAt;
         if (!prefs.soundEnabled) return;
+        // 首帧只记基线，不补响上一轮的完成。
+        if (prevDone !== null && doneAt > prevDone) {
+          playChime('done');
+          return;
+        }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
         if (approval > prevAppr) {
           playChime('waiting_approval');
           return;
         }
         if (!phase || phase === was) return;
-        const isDone = phase === 'done';
         const isApproval = phase === 'waiting_approval';
         const isError = phase === 'error' && prefs.soundOnError;
-        if (isDone || isApproval || isError) {
-          playChime(isApproval ? 'waiting_approval' : isError ? 'error' : 'done');
+        if (isApproval || isError) {
+          playChime(isApproval ? 'waiting_approval' : 'error');
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, summary?.approval, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, view?.doneAt, summary?.approval, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。

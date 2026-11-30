@@ -57,6 +57,7 @@ export function createState(sessionId) {
     phase: 'idle',
     toolName: null,
     turnStartedAt: null,
+    doneAt: 0,
     stepCount: 0,
     updatedAt: 0,
     lastEvent: null,
@@ -152,6 +153,7 @@ export function reduce(state, event) {
   if (mapped.toolName) next.toolName = mapped.toolName;
   if (mapped.phase === 'running_tool') next.stepCount = (next.stepCount || 0) + 1;
   next.phase = mapped.phase;
+  if (mapped.phase === 'done') next.doneAt = now;
   next.updatedAt = now;
   next.lastEvent = e.type;
   return next;
@@ -183,6 +185,7 @@ export function statusView(state, config, now) {
     isStalled,
     minimized,
     active,
+    doneAt: s.doneAt || 0,
   };
 }
 
