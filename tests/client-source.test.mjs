@@ -60,6 +60,12 @@ test('client.cjs：用户手势预热音频', () => {
   assert.match(source, /primeAudio\(\);/, '在点击时真的调用一次');
 });
 
+test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
+  assert.match(source, /event: 'active'/, '切会话要自报');
+  assert.match(source, /activeId:/, '报出实际用的当前会话 id');
+  assert.match(source, /keys:/, '报出 store 键名，便于判断该取哪个字段');
+});
+
 test('client.cjs：完成音用 doneAt 时间戳判定', () => {
   assert.match(source, /prevDoneAt/, '要记住上一次的完成时间');
   assert.match(source, /doneAt > prevDone/, '时间戳变新才响，避免被后续事件覆盖而漏报');

@@ -242,6 +242,7 @@ window.__ModuleLoader__.load({
       const [othersList, setOthersList] = useState([]);
       const [listOpen, setListOpen] = useState(false);
       const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
+      const sessionStore = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
       const [open, setOpen] = useState(false);
@@ -251,6 +252,15 @@ window.__ModuleLoader__.load({
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
 
+      useEffect(() => {
+        reportClient({
+          event: 'active',
+          activeId: activeId || null,
+          current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,
+          keys: sessionStore ? Object.keys(sessionStore).slice(0, 12) : [],
+          ids: sessionStore && Array.isArray(sessionStore.ids) ? sessionStore.ids.slice(0, 8) : null,
+        });
+      }, [activeId]);
       useEffect(() => {
         let cancelled = false;
         const ctrl = new AbortController();
