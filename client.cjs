@@ -1,0 +1,548 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-live-card',
+  factory(require) {
+    'use strict';
+
+    // dsh-live-card client：极简状态卡片 + 提示音 + 形状/尺寸可调。
+    // 只依赖 baseline `react`，零 JSX；监听只读快照接口，不改任何宿主状态。
+    const React = require('react');
+    const { useState, useEffect, useRef } = React;
+    const h = React.createElement;
+
+    const SNAPSHOT = '/dsh-live-card/snapshot';
+    const PREFS_KEY = 'dsh-live-card:prefs';
+    const PREFS_EVENT = 'dsh-live-card:prefs-changed';
+    const OWN_ATTR = 'data-dsh-live-card';
+
+    const PHASE_META = {
+      idle: { label: '待命', dot: '#94a3b8' },
+      thinking: { label: '思考中', dot: '#38bdf8' },
+      running_tool: { label: '执行工具', dot: '#f59e0b' },
+      waiting_approval: { label: '待审批', dot: '#fb923c' },
+      streaming: { label: '输出中', dot: '#34d399' },
+      done: { label: '已完成', dot: '#22c55e' },
+      error: { label: '异常', dot: '#f87171' },
+    };
+    // 其他会话列表里的状态标签与颜色（排序由宿主 tracker.othersList 负责）。
+    const OTHERS_LABEL = { waiting_approval: '待审', done: '完成', thinking: '思考中', running_tool: '执行工具', streaming: '输出中' };
+    const OTHERS_COLOR = { waiting_approval: '#fb923c', done: '#22c55e', thinking: '#38bdf8', running_tool: '#38bdf8', streaming: '#38bdf8' };
+
+    const SIZE_STYLE = {
+      small: { padding: '4px 8px', fontSize: 11, maxWidth: 220 },
+      medium: { padding: '6px 11px', fontSize: 12, maxWidth: 300 },
+      large: { padding: '9px 14px', fontSize: 13, maxWidth: 420 },
+    };
+    const SHAPE_STYLE = {
+      rounded: { borderRadius: 12 },
+      pill: { borderRadius: 999 },
+      square: { borderRadius: 2 },
+    };
+    const DEFAULT_PREFS = {
+      position: 'bottom-right',
+      size: 'medium',
+      shape: 'rounded',
+      soundEnabled: true,
+      soundOnly: true,
+      notify: 'never',
+      soundOnError: true,
+    };
+
+    function formatDuration(ms) {
+      const total = Math.max(0, Math.floor((ms || 0) / 1000));
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    // 余额与峰谷的文案由宿主侧 usageLine 算好（single source 在 tracker.js），这里只管配色与排版。
+    const PEAK_COLOR = { peak: '#fb923c', offPeak: '#34d399' };
+
+    // 偏好版本号：旧版（无 v）存下的 soundEnabled=false 会把新默认压住，读到旧版本就按新默认补齐。
+    const INSTANCE_ID = Math.random().toString(36).slice(2, 8);
+    const PREFS_VERSION = 2;
+    let prefsSource = 'default';
+
+    function readPrefs() {
+      try {
+        const raw = window.localStorage.getItem(PREFS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.v !== PREFS_VERSION) {
+              prefsSource = 'legacy-migrated';
+              const migrated = { ...DEFAULT_PREFS, ...parsed, soundEnabled: DEFAULT_PREFS.soundEnabled, v: PREFS_VERSION };
+              try {
+                window.localStorage.setItem(PREFS_KEY, JSON.stringify(migrated));
+              } catch {}
+              return migrated;
+            }
+            prefsSource = 'saved';
+            return { ...DEFAULT_PREFS, ...parsed };
+          }
+        }
+      } catch {}
+      prefsSource = 'default';
+      return { ...DEFAULT_PREFS, v: PREFS_VERSION };
+    }
+
+    function writePrefs(patch) {
+      const next = { ...readPrefs(), ...patch, v: PREFS_VERSION };
+      prefsSource = 'saved';
+      try {
+        window.localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+      } catch {}
+      try {
+        window.dispatchEvent(new CustomEvent(PREFS_EVENT, { detail: next }));
+      } catch {}
+      return next;
+    }
+
+    // 单例 AudioContext：每次新建既浪费又会被自动播放策略挂成 suspended，
+    // 复用同一个并在 suspended 时 resume，才保证待审/完成时真的响。
+    let audioCtx = null;
+    function getAudioContext() {
+      try {
+        if (audioCtx && audioCtx.state !== 'closed') return audioCtx;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtx = new Ctx();
+      } catch {
+        audioCtx = null;
+      }
+      return audioCtx;
+    }
+
+    // 宿主 cordis 配置里与显示/提示音同名的键，本地没存偏好时用它播种。
+    const PREF_KEYS = ['position', 'size', 'shape', 'soundEnabled', 'soundOnly', 'soundOnError', 'notify'];
+    function pickPrefs(config) {
+      const out = {};
+      if (!config || typeof config !== 'object') return out;
+      for (const key of PREF_KEYS) {
+        if (config[key] !== undefined && config[key] !== null) out[key] = config[key];
+      }
+      return out;
+    }
+
+    // 自报：把声音开关/音频状态/响铃结果写给宿主，便于从 /snapshot 的 debug.client 直接读。
+    function reportClient(payload) {
+      try {
+        const data = encodeURIComponent(JSON.stringify(payload));
+        void fetch('/dsh-live-card/report?data=' + data, { cache: 'no-store' }).catch(() => {});
+      } catch {}
+    }
+
+    // 冷启动时音频上下文是 suspended，必须等 resume() 兑现后再排音符，否则那一声会被吞掉。
+    async function playChime(kind) {
+      const before = audioStateLabel();
+      const clock0 = (() => { try { const c = getAudioContext(); return c ? c.currentTime : -1; } catch { return -1; } })();
+      const hiddenNow = (() => { try { return Boolean(document.hidden); } catch { return null; } })();
+      setTimeout(() => {
+        let clock1 = -1;
+        try { const c = getAudioContext(); clock1 = c ? c.currentTime : -1; } catch {}
+        reportClient({ probe: 'clock', kind, instanceId: INSTANCE_ID, hidden: hiddenNow, clockDelta: clock0 >= 0 && clock1 >= 0 ? clock1 - clock0 : null });
+      }, 400);
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) {
+          reportClient({ kind, ok: false, error: 'no-audio-context', before });
+          return;
+        }
+        if (ctx.state === 'suspended') {
+          try {
+            await ctx.resume();
+          } catch (error) {
+            reportClient({ kind, ok: false, error: String(error), before, after: audioStateLabel() });
+            return;
+          }
+        }
+        const notes = kind === 'waiting_approval' ? [660, 880] : kind === 'error' ? [330, 220] : [523, 784];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          const t0 = ctx.currentTime + idx * 0.12;
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.exponentialRampToValueAtTime(0.05, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.22);
+        });
+        reportClient({ kind, ok: true, before, after: audioStateLabel() });
+      } catch (error) {
+        reportClient({ kind, ok: false, error: String(error), before, after: audioStateLabel() });
+      }
+    }
+
+    // 用户手势里预热一次：浏览器/Electron 只允许在有交互后出声。
+    function primeAudio() {
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        if (ctx.state === 'suspended') {
+          const p = ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch {}
+    }
+
+    function audioStateLabel() {
+      try {
+        const ctx = getAudioContext();
+        return ctx && ctx.state ? ctx.state : '不可用';
+      } catch {
+        return '不可用';
+      }
+    }
+
+    function maybeNotify(view, prefs) {
+      if (prefs.soundOnly) return;
+      if (prefs.notify === 'never') return;
+      try {
+        if (typeof Notification !== 'function' || Notification.permission !== 'granted') return;
+        const phase = view.phase;
+        const want = prefs.notify === 'both' || (prefs.notify === 'done' && phase === 'done') || (prefs.notify === 'approval' && phase === 'waiting_approval');
+        if (!want) return;
+        new Notification(phase === 'waiting_approval' ? 'DSH 等待审批' : 'DSH 任务完成', { body: view.toolName || '', silent: true });
+      } catch {}
+    }
+
+    function SettingsRow({ label, children }) {
+      return h(
+        'div',
+        { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '5px 0' } },
+        h('span', { style: { fontSize: 12, color: '#cbd5e1' } }, label),
+        h('div', { style: { display: 'flex', gap: 5, flexWrap: 'wrap' } }, children),
+      );
+    }
+
+    function pill(active) {
+      return {
+        border: active ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.35)',
+        background: active ? 'rgba(59,130,246,0.22)' : 'transparent',
+        color: active ? '#bfdbfe' : '#cbd5e1',
+        borderRadius: 999,
+        padding: '3px 9px',
+        fontSize: 11,
+        cursor: 'pointer',
+      };
+    }
+
+    function LiveCardOverlay({ useSessions, dshCtx }) {
+      // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
+      // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
+      const activeId =
+        (typeof useSessions === 'function'
+          ? useSessions((s) => (s && (s.current ?? s.currentSessionId ?? s.activeSessionId ?? s.selectedSessionId)) ?? null)
+          : null) ?? null;
+      const [view, setView] = useState(null);
+      const [summary, setSummary] = useState(null);
+      const [othersList, setOthersList] = useState([]);
+      const [listOpen, setListOpen] = useState(false);
+      const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
+      const [usage, setUsage] = useState(null);
+      const [prefs, setPrefs] = useState(readPrefs);
+      const [open, setOpen] = useState(false);
+      const prevPhase = useRef(null);
+      const prevApproval = useRef(0);
+      const prefsSeeded = useRef(false);
+      const reportedLoad = useRef(false);
+
+      useEffect(() => {
+        let cancelled = false;
+        const ctrl = new AbortController();
+        let rev = 0;
+        // 长轮询：隐藏/最小化时 setTimeout 会被 Chromium 压到 1/分钟，而读不到状态就响不了铃。
+        // 改成「挂一个请求等宿主变化」——网络回调不受定时器节流影响，状态一变立刻回来。
+        const loop = async () => {
+          while (!cancelled) {
+            let resp = null;
+            const qs = ['rev=' + rev, 'wait=20000'];
+            if (activeId) qs.push('sessionId=' + encodeURIComponent(activeId));
+            try {
+              const r = await fetch(SNAPSHOT + '?' + qs.join('&'), { cache: 'no-store', signal: ctrl.signal });
+              if (r.ok) resp = await r.json();
+            } catch {}
+            if (cancelled) return;
+            if (resp) {
+              if (Number.isFinite(resp.rev)) rev = resp.rev;
+              if (!reportedLoad.current) {
+                reportedLoad.current = true;
+                reportClient({ event: 'load', soundEnabled: readPrefs().soundEnabled, prefsSource: prefsSource, audioState: audioStateLabel() });
+              }
+              if (resp.view) setView(resp.view);
+              setUsage(resp.usage && typeof resp.usage === 'object' ? resp.usage : null);
+              setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
+              setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
+              // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
+              if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
+                prefsSeeded.current = true;
+                const saved = (() => { try { return window.localStorage.getItem(PREFS_KEY); } catch { return null; } })();
+                if (!saved) setPrefs({ ...readPrefs(), ...pickPrefs(resp.config) });
+              }
+            }
+            // 仅做节流，不承担「定时发现变化」的职责；被隐藏页面节流也不影响感知。
+            await new Promise((resolve) => setTimeout(resolve, resp ? 120 : 1500));
+          }
+        };
+        const onPrefs = (e) => {
+          if (e?.detail) setPrefs(e.detail);
+        };
+        window.addEventListener(PREFS_EVENT, onPrefs);
+        void loop();
+        return () => {
+          cancelled = true;
+          ctrl.abort();
+          window.removeEventListener(PREFS_EVENT, onPrefs);
+        };
+      }, [activeId]);
+
+      useEffect(() => {
+        const phase = view?.phase;
+        const approval = summary?.approval ?? 0;
+        const was = prevPhase.current;
+        const prevAppr = prevApproval.current;
+        prevPhase.current = phase;
+        prevApproval.current = approval;
+        if (!prefs.soundEnabled) return;
+        // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
+        if (approval > prevAppr) {
+          playChime('waiting_approval');
+          return;
+        }
+        if (!phase || phase === was) return;
+        const isDone = phase === 'done';
+        const isApproval = phase === 'waiting_approval';
+        const isError = phase === 'error' && prefs.soundOnError;
+        if (isDone || isApproval || isError) {
+          playChime(isApproval ? 'waiting_approval' : isError ? 'error' : 'done');
+        }
+        if (view) maybeNotify(view, prefs);
+      }, [view?.phase, summary?.approval, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+
+      const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
+      // 当前会话的「完成」直接显示为待命：切过去即恢复。
+      const phase = v.phase === 'done' ? 'idle' : (v.phase || 'idle');
+      const meta = PHASE_META[phase] || PHASE_META.idle;
+      const size = SIZE_STYLE[prefs.size] || SIZE_STYLE.medium;
+      const shape = SHAPE_STYLE[prefs.shape] || SHAPE_STYLE.rounded;
+      const hidden = v.minimized && !open;
+      // 会话标题取列表模型的 displayTitle，取不到就退化成 id 末 6 位。
+      const titleOf = (sid) => {
+        const rec = sessionsById && sessionsById[sid];
+        const t = rec && (rec.displayTitle || rec.title || rec.name);
+        return typeof t === 'string' && t.trim() ? t.trim() : '…' + String(sid).slice(-6);
+      };
+      // 第二排文案由宿主 usageLine 算好，客户端只排版。
+      const line = usage && usage.line ? usage.line : null;
+      const balanceText = line && line.balance ? line.balance.text : '';
+      const peakText = line && line.peak ? line.peak.label + (line.peak.nextText ? ' ' + line.peak.nextText : '') : '';
+      const peakColor = usage && usage.peak && usage.peak.phase === 'peak' ? PEAK_COLOR.peak : PEAK_COLOR.offPeak;
+      const secondRow = balanceText || peakText
+        ? h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                marginTop: 4,
+                paddingTop: 3,
+                borderTop: '1px solid rgba(148,163,184,0.18)',
+              },
+            },
+            h('span', { title: line && line.balance ? line.balance.title : '', style: { fontSize: size.fontSize - 1, color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' } }, balanceText),
+            peakText ? h('span', { title: line.peak ? line.peak.title : '', style: { fontSize: size.fontSize - 1, fontWeight: 700, color: peakColor, fontVariantNumeric: 'tabular-nums' } }, peakText) : null,
+          )
+        : null;
+
+      const setPref = (patch) => setPrefs(writePrefs(patch));
+
+      const switchTo = (sid) => {
+        try {
+          const uw = dshCtx?.uiWorkspace;
+          if (uw && typeof uw.openSession === 'function') {
+            uw.openSession(sid);
+            return;
+          }
+          const sessions = dshCtx?.sessions;
+          if (sessions && typeof sessions.retain === 'function') sessions.retain(sid, { source: 'mainView' });
+        } catch {}
+      };
+
+      const anchor = prefs.position === 'bottom-right' ? { bottom: 18, right: 18 } : { top: 14, right: 18 };
+
+      return h(
+        'div',
+        { [OWN_ATTR]: '1', style: { position: 'fixed', ...anchor, zIndex: 90, fontFamily: 'system-ui, sans-serif', pointerEvents: 'none' } },
+        h(
+          'div',
+          { style: { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 } },
+          hidden
+            ? null
+            : h(
+                'div',
+                {
+                  onClick: () => { primeAudio(); setOpen((prev) => !prev); },
+                  style: {
+                    display: 'inline-flex',
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    ...shape,
+                    ...size,
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: 'rgba(15,23,42,0.92)',
+                    border: '1px solid rgba(148,163,184,0.28)',
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+                    color: '#f8fafc',
+                    backdropFilter: 'blur(10px)',
+                  },
+                },
+                h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 7 } },
+                  h('span', {
+                    style: {
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: meta.dot,
+                      flexShrink: 0,
+                      animation: v.active ? 'dshLiveCardPulse 1.6s ease-in-out infinite' : undefined,
+                    },
+                  }),
+                  h('span', { style: { fontSize: size.fontSize - 1, fontWeight: 600, color: meta.dot, flexShrink: 0 } }, meta.label),
+                  v.toolName ? h('span', { style: { fontSize: size.fontSize, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: size.maxWidth * 0.45 } }, v.toolName) : null,
+                  h('span', { style: { fontSize: size.fontSize - 1, color: '#94a3b8', fontVariantNumeric: 'tabular-nums', flexShrink: 0, marginLeft: 'auto' } }, formatDuration(v.elapsedMs)),
+                ),
+                secondRow,
+              ),
+          open
+            ? h(
+                'div',
+                {
+                  style: {
+                    width: 300,
+                    background: 'rgba(15,23,42,0.96)',
+                    border: '1px solid rgba(148,163,184,0.28)',
+                    borderRadius: 12,
+                    padding: 12,
+                    color: '#e2e8f0',
+                    boxShadow: '0 14px 32px rgba(0,0,0,0.35)',
+                  },
+                },
+                h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 6 } }, '实时状态卡片'),
+                h(SettingsRow, { label: '位置' },
+                  h('button', { type: 'button', onClick: () => setPref({ position: 'top-right' }), style: pill(prefs.position === 'top-right') }, '右上'),
+                  h('button', { type: 'button', onClick: () => setPref({ position: 'bottom-right' }), style: pill(prefs.position === 'bottom-right') }, '右下'),
+                ),
+                h(SettingsRow, { label: '尺寸' },
+                  ['small', 'medium', 'large'].map((k) =>
+                    h('button', { key: k, type: 'button', onClick: () => setPref({ size: k }), style: pill(prefs.size === k) }, k === 'small' ? '小' : k === 'medium' ? '中' : '大'),
+                  ),
+                ),
+                h(SettingsRow, { label: '形状' },
+                  ['rounded', 'pill', 'square'].map((k) =>
+                    h('button', { key: k, type: 'button', onClick: () => setPref({ shape: k }), style: pill(prefs.shape === k) }, k === 'rounded' ? '圆角卡' : k === 'pill' ? '胶囊' : '方角'),
+                  ),
+                ),
+                h(SettingsRow, { label: '提示音' },
+                  h('button', { type: 'button', onClick: () => setPref({ soundEnabled: !prefs.soundEnabled }), style: pill(prefs.soundEnabled) }, prefs.soundEnabled ? '开' : '关'),
+                ),
+                h(SettingsRow, { label: '只响不弹' },
+                  h('button', { type: 'button', onClick: () => setPref({ soundOnly: !prefs.soundOnly }), style: pill(prefs.soundOnly) }, prefs.soundOnly ? '仅声音' : '可弹通知'),
+                ),
+                h(SettingsRow, { label: '报错也响' },
+                  h('button', { type: 'button', onClick: () => setPref({ soundOnError: !prefs.soundOnError }), style: pill(prefs.soundOnError) }, prefs.soundOnError ? '开' : '关'),
+                ),
+                h(SettingsRow, { label: '音频 ' + audioStateLabel() },
+                  h('button', {
+                    type: 'button',
+                    onClick: () => { primeAudio(); void playChime('done'); },
+                    style: pill(false),
+                  }, '试听'),
+                ),
+              )
+            : null,
+          summary && summary.total
+            ? h('button', {
+                type: 'button',
+                onClick: () => setListOpen((prev) => !prev),
+                title: '展开其他会话列表（数字＝该状态的会话个数），点行切过去',
+                style: { ...pill(listOpen), fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 },
+              },
+              summary.running ? h('span', { style: { color: '#38bdf8' } }, '● 运行中 ' + summary.running) : null,
+              summary.approval ? h('span', { style: { color: '#fb923c' } }, '⚠ 待审 ' + summary.approval) : null,
+              summary.done ? h('span', { style: { color: '#22c55e' } }, '✓ 完成 ' + summary.done) : null)
+            : null,
+          listOpen && othersList.length
+            ? h(
+                'div',
+                {
+                  style: {
+                    width: 300,
+                    maxHeight: 240,
+                    overflowY: 'auto',
+                    background: 'rgba(15,23,42,0.96)',
+                    border: '1px solid rgba(148,163,184,0.28)',
+                    borderRadius: 12,
+                    padding: 8,
+                    color: '#e2e8f0',
+                    boxShadow: '0 14px 32px rgba(0,0,0,0.35)',
+                  },
+                },
+                h('div', { style: { fontSize: 12, fontWeight: 700, margin: '2px 4px 6px' } }, '其他会话'),
+                othersList.map((item) =>
+                  h(
+                    'button',
+                    {
+                      key: item.sessionId,
+                      type: 'button',
+                      title: '切到这个会话',
+                      onClick: () => { switchTo(item.sessionId); setListOpen(false); },
+                      style: {
+                        display: 'flex',
+                        width: '100%',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 8px',
+                        marginBottom: 4,
+                        background: 'transparent',
+                        border: '1px solid rgba(148,163,184,0.18)',
+                        borderRadius: 8,
+                        color: '#e2e8f0',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      },
+                    },
+                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, titleOf(item.sessionId)),
+                    h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
+                      item.toolName ? h('span', { style: { color: '#94a3b8' } }, item.toolName) : null,
+                      h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, OTHERS_LABEL[item.phase] || item.phase),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        ),
+        h('style', null, '@keyframes dshLiveCardPulse {0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.3);opacity:.55}}'),
+      );
+    }
+
+    function apply(ctx) {
+      const mount = () => ctx.slots.register({ name: 'shell.overlay', id: 'live-card' }, (props) => h(LiveCardOverlay, { ...props, dshCtx: ctx }));
+      if (typeof ctx.slots?.inject === 'function') {
+        ctx.slots.inject('shell.overlay', mount);
+      } else {
+        mount();
+      }
+    }
+
+    return { name: 'live-card-client', inject: ['slots'], apply };
+  },
+});

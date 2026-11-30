@@ -1,0 +1,26 @@
+# DeepSeek Harness bundle patch for dsh-live-card
+# 安装：dsh plugin --profile <web|desktop> add <本目录>
+# 卸载：dsh plugin --profile <web|desktop> remove dsh-live-card
+
+- insert:
+    - id: live-card
+      name: dsh-live-card
+      config:
+        # 卡片位置：top-right | bottom-right（右下角默认让给余额插件）
+        position: bottom-right
+        # 尺寸：small | medium | large
+        size: medium
+        # 形状：rounded（圆角矩形）| pill（胶囊）| square（方角）
+        shape: rounded
+        # 完成/待审提示音（默认开；本地设置面板可关）
+        soundEnabled: true
+        # 只响声音、不弹系统通知（推荐 true）
+        soundOnly: true
+        # 通知时机：never | done | approval | both
+        notify: never
+        # 空闲时是否隐藏（true=隐藏小卡，false=保留）
+        hideWhenIdle: false
+        # 空闲多久后自动收缩（毫秒；0=不收缩）
+        idleAutoMinimizeMs: 12000
+        # 超过多久没更新判定为“卡住”（毫秒）
+        stallThresholdMs: 30000

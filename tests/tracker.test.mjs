@@ -1,0 +1,289 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_CONFIG,
+  normalizeConfig,
+  mapEvent,
+  reduce,
+  statusView,
+  peakPhaseAt,
+  nextPeakSwitchAt,
+  usageView,
+  usageLine,
+  formatSwitchClock,
+  othersSummary,
+  othersList,
+} from '../tracker.js';
+
+const NOW = 1_800_000_000_000;
+
+test('normalizeConfig：非法值回退，未知键忽略', () => {
+  const c = normalizeConfig({ size: 'huge', shape: 'triangle', position: 'left' });
+  assert.equal(c.size, DEFAULT_CONFIG.size);
+  assert.equal(c.shape, DEFAULT_CONFIG.shape);
+  assert.equal(c.position, DEFAULT_CONFIG.position);
+  const ok = normalizeConfig({ size: 'large', shape: 'pill', soundEnabled: true });
+  assert.equal(ok.size, 'large');
+  assert.equal(ok.shape, 'pill');
+  assert.equal(ok.soundEnabled, true);
+});
+
+test('mapEvent：审批与报错', () => {
+  assert.equal(mapEvent('approval/asked', {}).phase, 'waiting_approval');
+  assert.equal(mapEvent('agent/error', {}).phase, 'error');
+  assert.equal(mapEvent('approval/decided', {}).phase, 'running_tool');
+});
+
+test('mapEvent：流式与工具事件', () => {
+  assert.equal(mapEvent('assistant/live-chunk', {}).phase, 'streaming');
+  const tool = mapEvent('session/event', { type: 'tool-call', data: { name: 'pwsh', arguments: {} } });
+  assert.equal(tool.phase, 'running_tool');
+  assert.equal(tool.toolName, 'pwsh');
+  assert.equal(mapEvent('session/event', { type: 'unknown-type' }), null);
+});
+
+test('reduce：回合开始记 turnStartedAt，工具与完成推进', () => {
+  let s = reduce(null, { type: 'turn-start', now: NOW });
+  assert.equal(s.phase, 'thinking');
+  assert.equal(s.turnStartedAt, NOW);
+
+  s = reduce(s, { type: 'session/event', data: { type: 'tool-call', data: { name: 'pwsh' } }, now: NOW + 1000 });
+  assert.equal(s.phase, 'running_tool');
+  assert.equal(s.toolName, 'pwsh');
+  assert.equal(s.stepCount, 1);
+
+  s = reduce(s, { type: 'agent/status', data: { status: 'done' }, now: NOW + 5000 });
+  assert.equal(s.phase, 'done');
+});
+
+test('statusView：耗时、卡住判定、完成不卡住', () => {
+  const s = {
+    sessionId: 'x',
+    phase: 'thinking',
+    toolName: null,
+    turnStartedAt: NOW - 5000,
+    stepCount: 0,
+    updatedAt: NOW - 1000,
+    lastEvent: 'turn-start',
+  };
+  const v = statusView(s, DEFAULT_CONFIG, NOW);
+  assert.equal(v.elapsedMs, 5000);
+  assert.equal(v.isStalled, false);
+
+  const stalled = statusView({ ...s, updatedAt: NOW - 60_000 }, { ...DEFAULT_CONFIG, stallThresholdMs: 30_000 }, NOW);
+  assert.equal(stalled.isStalled, true);
+
+  const done = statusView({ ...s, phase: 'done' }, { ...DEFAULT_CONFIG, stallThresholdMs: 30_000 }, NOW + 120_000);
+  assert.equal(done.isStalled, false);
+});
+
+test('statusView：多会话状态隔离', () => {
+  const a = reduce(null, { type: 'turn-start', sessionId: 'a', now: NOW });
+  const b = reduce(null, { type: 'turn-start', sessionId: 'b', now: NOW + 2000 });
+  assert.equal(a.sessionId, 'a');
+  assert.equal(b.sessionId, 'b');
+  assert.notEqual(a.turnStartedAt, b.turnStartedAt);
+});
+
+test('reduce：没有 turn-start 事件也能起计（宿主只订阅 session/event 等）', () => {
+  const s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'tool-call', data: { name: 'pwsh' } },
+    sessionId: 'real',
+    now: NOW,
+  });
+  assert.equal(s.phase, 'running_tool');
+  assert.equal(s.turnStartedAt, NOW, '首个活跃事件应记回合起点');
+  assert.equal(statusView(s, DEFAULT_CONFIG, NOW + 7000).elapsedMs, 7000);
+});
+
+test('reduce：上一轮结束后新一轮重新计时与清步数', () => {
+  let s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'tool-call', data: { name: 'a' } },
+    sessionId: 'r',
+    now: NOW,
+  });
+  s = reduce(s, { type: 'agent/status', data: { status: 'done' }, now: NOW + 3000 });
+  assert.equal(s.phase, 'done');
+  assert.equal(statusView(s, DEFAULT_CONFIG, NOW + 9000).elapsedMs, 3000, '完成后耗时停在总时长');
+
+  s = reduce(s, {
+    type: 'session/event',
+    data: { type: 'tool-call', data: { name: 'b' } },
+    now: NOW + 20000,
+  });
+  assert.equal(s.turnStartedAt, NOW + 20000, '新一轮重新计时');
+  assert.equal(s.stepCount, 1, '新一轮步数从 1 开始');
+  assert.equal(statusView(s, DEFAULT_CONFIG, NOW + 25000).elapsedMs, 5000);
+});
+
+test('peakPhaseAt：关闭 / 未生效 / 周末 / 峰内 / 峰外 / 节假日', () => {
+  const win = { peakEnabled: true, peakEffectiveAt: '2026-01-01T00:00:00Z', peakWindows: [{ start: 1, end: 9 }], peakHolidays: [] };
+  const friInside = Date.UTC(2026, 10, 27, 2, 0, 0);   // 周五 02:00 UTC，在 1–9 内
+  const friOutside = Date.UTC(2026, 10, 27, 12, 0, 0); // 周五 12:00 UTC，峰外
+  const satInside = Date.UTC(2026, 10, 28, 2, 0, 0);   // 周六同时段 → 谷
+
+  assert.equal(peakPhaseAt({ ...win, peakEnabled: false }, friInside), null, '未启用应返回 null');
+  assert.equal(peakPhaseAt({ ...win, peakEffectiveAt: '2026-12-01T00:00:00Z' }, friInside), null, '生效时间未到应返回 null');
+  assert.equal(peakPhaseAt(win, friInside), 'peak');
+  assert.equal(peakPhaseAt(win, friOutside), 'offPeak');
+  assert.equal(peakPhaseAt(win, satInside), 'offPeak', '周末全天谷');
+  assert.equal(peakPhaseAt({ ...win, peakHolidays: ['2026-11-27'] }, friInside), 'offPeak', '节假日全天谷');
+  assert.equal(peakPhaseAt(null, friInside), null);
+});
+
+test('nextPeakSwitchAt：给出下一次切换时刻', () => {
+  const cfg = { peakEnabled: true, peakEffectiveAt: '2026-01-01T00:00:00Z', peakWindows: [{ start: 1, end: 9 }], peakHolidays: [] };
+  const now = Date.UTC(2026, 10, 27, 8, 30, 0); // 峰内，距 09:00 还有 30 分钟
+  assert.equal(nextPeakSwitchAt(cfg, now), Date.UTC(2026, 10, 27, 9, 0, 0));
+  assert.equal(nextPeakSwitchAt({ ...cfg, peakEnabled: false }, now), null);
+});
+
+test('usageView：余额与峰谷，字段缺失就退回 null', () => {
+  assert.equal(usageView(null, Date.now()), null);
+  const state = {
+    balance: { status: 'ok', currency: 'CNY', totalBalance: 42.5, grantedBalance: 0, toppedUpBalance: 42.5, fetchedAt: 1 },
+    config: { peakEnabled: true, peakEffectiveAt: '2026-01-01T00:00:00Z', peakWindows: [{ start: 1, end: 9 }], peakHolidays: [] },
+  };
+  const v = usageView(state, Date.UTC(2026, 10, 27, 2, 0, 0));
+  assert.equal(v.balance.amount, 42.5);
+  assert.equal(v.balance.currency, 'CNY');
+  assert.equal(v.peak.phase, 'peak');
+  assert.equal(v.peak.nextAtMs, Date.UTC(2026, 10, 27, 9, 0, 0));
+
+  const noBalance = usageView({ config: state.config }, Date.UTC(2026, 10, 27, 2, 0, 0));
+  assert.equal(noBalance.balance, null);
+  assert.equal(noBalance.peak.phase, 'peak');
+  assert.equal(usageView({ balance: { status: 'off' } }, Date.now()).peak, null, '峰谷关闭时 peak 为 null');
+});
+
+test('usageLine：第二行只留余额与峰谷标签，不放倒计时/钟点', () => {
+  const now = Date.UTC(2026, 10, 27, 2, 0, 0);
+  const cfg = { peakEnabled: true, peakEffectiveAt: '2026-01-01T00:00:00Z', peakWindows: [{ start: 1, end: 9 }], peakHolidays: [] };
+  const base = { balance: { status: 'ok', currency: 'CNY', totalBalance: 42.5, fetchedAt: 1 }, config: cfg };
+  const line = usageLine(usageView(base, now), now);
+  assert.equal(line.balance.text, '¥42.50');
+  assert.equal(line.peak.label, '峰', '标签只要单字');
+  assert.equal(line.peak.nextText, '', '可见文案不带倒计时');
+  assert.match(line.peak.title, /下次切换 17:00/, '精确时刻只留在悬停提示');
+  assert.equal(formatSwitchClock(Date.UTC(2026, 10, 27, 9, 0, 0)), '17:00');
+  assert.equal(formatSwitchClock(Date.UTC(2026, 10, 28, 9, 0, 0), Date.UTC(2026, 10, 27, 2, 0, 0)), '周六 17:00', '跨天带周几');
+
+  assert.equal(usageLine(usageView({ ...base, balance: { status: 'off', currency: 'CNY', totalBalance: 0 } }, now), now).balance, null, '状态非 ok 不显示余额');
+  assert.equal(usageLine(usageView({ ...base, balance: { status: 'ok', currency: 'USD', totalBalance: 8 } }, now), now).balance.text, '$8.00');
+  assert.equal(usageLine(usageView({ ...base, balance: { status: 'ok', currency: 'CNY', totalBalance: 1234.5 } }, now), now).balance.text, '¥1235');
+  assert.equal(usageLine(null, now), null);
+  assert.equal(usageLine({ balance: null, peak: null }, now), null);
+
+  const offNow = Date.UTC(2026, 10, 27, 15, 30, 0);
+  const off = usageLine(usageView({ ...base, balance: null }, offNow), offNow);
+  assert.equal(off.peak.label, '谷');
+  assert.equal(off.peak.nextText, '');
+  assert.match(off.peak.title, /周一 09:00/);
+});
+
+test('statusView：工具名只在执行/待审阶段出现', () => {
+  const s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'tool-call', data: { name: 'pwsh' } },
+    sessionId: 'tn',
+    now: NOW,
+  });
+  assert.equal(s.toolName, 'pwsh');
+  assert.equal(statusView(s, DEFAULT_CONFIG, NOW).toolName, 'pwsh', '执行中显示工具名');
+  assert.equal(statusView({ ...s, phase: 'waiting_approval' }, DEFAULT_CONFIG, NOW).toolName, 'pwsh', '待审仍显示');
+  assert.equal(statusView({ ...s, phase: 'thinking' }, DEFAULT_CONFIG, NOW).toolName, null, '思考中不残留');
+  assert.equal(statusView({ ...s, phase: 'streaming' }, DEFAULT_CONFIG, NOW).toolName, null, '输出中不残留');
+  assert.equal(statusView({ ...s, phase: 'done' }, DEFAULT_CONFIG, NOW).toolName, null, '完成不残留');
+  assert.equal(statusView({ ...s, phase: 'idle' }, DEFAULT_CONFIG, NOW).toolName, null, '待命不残留');
+});
+
+test('othersSummary：三类计数、文案与切换优先级', () => {
+  assert.equal(othersSummary([]), null);
+  assert.equal(othersSummary(null), null);
+
+  const one = othersSummary([{ sessionId: 'b', phase: 'running_tool' }]);
+  assert.equal(one.running, 1);
+  assert.equal(one.approval, 0);
+  assert.equal(one.done, 0);
+  assert.equal(one.total, 1);
+  assert.equal(one.targetSessionId, 'b');
+  assert.match(one.text, /运行中 1/);
+
+  const mixed = othersSummary([
+    { sessionId: 'run1', phase: 'running_tool' },
+    { sessionId: 'run2', phase: 'thinking' },
+    { sessionId: 'appr', phase: 'waiting_approval' },
+    { sessionId: 'done1', phase: 'done' },
+  ]);
+  assert.equal(mixed.running, 2);
+  assert.equal(mixed.approval, 1);
+  assert.equal(mixed.done, 1);
+  assert.equal(mixed.total, 4);
+  assert.equal(mixed.targetSessionId, 'appr', '待审优先');
+  assert.match(mixed.text, /待审 1/);
+  assert.match(mixed.text, /完成 1/);
+  assert.match(mixed.text, /运行中 2/);
+
+  const noApproval = othersSummary([
+    { sessionId: 'r', phase: 'streaming' },
+    { sessionId: 'd', phase: 'done' },
+  ]);
+  assert.equal(noApproval.targetSessionId, 'd', '没有待审时优先完成');
+});
+
+test('othersList：待审 > 完成 > 运行中，同类按更新时间倒序', () => {
+  const list = othersList([
+    { sessionId: 'r1', phase: 'running_tool', toolName: 'pwsh', updatedAt: 30 },
+    { sessionId: 'd1', phase: 'done', toolName: 'read', updatedAt: 10 },
+    { sessionId: 'a1', phase: 'waiting_approval', toolName: 'write', updatedAt: 5 },
+    { sessionId: 'r2', phase: 'thinking', toolName: null, updatedAt: 40 },
+    { sessionId: 'd2', phase: 'done', toolName: 'edit', updatedAt: 20 },
+  ]);
+  assert.deepEqual(list.map((o) => o.sessionId), ['a1', 'd2', 'd1', 'r2', 'r1']);
+  assert.equal(list[0].phase, 'waiting_approval');
+  assert.equal(list[0].toolName, 'write');
+  assert.deepEqual(othersList([]), []);
+  assert.deepEqual(othersList(null), []);
+  assert.deepEqual(othersList([{ phase: 'weed' }]), [], '未知阶段与缺 id 都丢掉');
+});
+
+test('mapEvent：审批是 session/event 的子类型', () => {
+  const asked = mapEvent('session/event', { type: 'approval/asked', toolName: 'write' });
+  assert.equal(asked.phase, 'waiting_approval');
+  assert.equal(asked.toolName, 'write');
+  assert.equal(mapEvent('session/event', { type: 'approval/decided' }).phase, 'running_tool');
+  assert.equal(mapEvent('session/event', { type: 'approval/policy' }), null);
+
+  // 走一遍 reduce + statusView：待审要能看到工具名，且耗时正常。
+  let s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'approval/asked', toolName: 'write' },
+    sessionId: 'ap',
+    now: NOW,
+  });
+  assert.equal(s.phase, 'waiting_approval');
+  const v = statusView(s, DEFAULT_CONFIG, NOW + 2000);
+  assert.equal(v.phase, 'waiting_approval');
+  assert.equal(v.toolName, 'write');
+  assert.equal(v.elapsedMs, 2000);
+});
+
+test('statusView：完成短暂显示后回落待命', () => {
+  const base = {
+    sessionId: 'x',
+    phase: 'done',
+    toolName: null,
+    turnStartedAt: NOW - 5000,
+    stepCount: 1,
+    updatedAt: NOW - 9000,
+    lastEvent: 'agent/status',
+  };
+  const expired = statusView(base, DEFAULT_CONFIG, NOW);
+  assert.equal(expired.phase, 'idle', '完成超过 8 秒应回落待命');
+  assert.equal(expired.elapsedMs, 0, '待命时不显示上一轮遗留时长');
+  const fresh = statusView({ ...base, updatedAt: NOW - 1000 }, DEFAULT_CONFIG, NOW);
+  assert.equal(fresh.phase, 'done', '完成 1 秒内仍显示已完成');
+});
+

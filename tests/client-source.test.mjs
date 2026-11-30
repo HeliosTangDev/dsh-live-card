@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(here, '..', 'client.cjs'), 'utf8');
+
+// 多窗口修复的回归断言：当前会话 id 必须通过 `s.current`（列表模型快照里的当前会话键）取，
+// 只读整棵 store 会拿不到 id，卡片会退回「最后有事件的那个会话」。
+test('client.cjs：当前会话 id 用 useSessions(s => s.current) 取', () => {
+  assert.match(source, /useSessions\(\s*\(?s\)?\s*=>\s*[^)]*\.current/, '必须从 store 快照里读 current');
+  assert.doesNotMatch(source, /useSessions\(\(s\)\s*=>\s*s\)\s*;/, '不能只把整棵 store 当状态用');
+});
+
+test('client.cjs：切会话走 uiWorkspace.openSession', () => {
+  assert.match(source, /\.openSession\(/, '点角标切会话');
+});
+
+test('client.cjs：角标用 othersSummary 计数，点开是逐条可点的 othersList', () => {
+  assert.match(source, /othersSummary/, '读宿主算好的分类计数');
+  assert.match(source, /运行中 /, '包含运行中');
+  assert.match(source, /待审 /, '包含待审');
+  assert.match(source, /othersList/, '逐条列表来自宿主');
+  assert.match(source, /displayTitle/, '行标题用会话 displayTitle');
+  assert.match(source, /switchTo\(item\.sessionId\)/, '点行切到该会话');
+});
+
+// 2026-11-29 待审不响的三个原因：默认关、只认本会话、音频上下文没 resume。
+test('client.cjs：提示音默认开启', () => {
+  assert.match(source, /soundEnabled:\s*true/, '默认应开，用户可一键关');
+});
+
+test('client.cjs：播放前恢复 AudioContext', () => {
+  assert.match(source, /\.resume\(\)/, 'suspended 状态下要 resume 才响');
+});
+
+test('client.cjs：其他会话待审也响', () => {
+  assert.match(source, /summary\.approval/, '待审计数来自 othersSummary');
+  assert.match(source, /prevApproval/, '要比较上次计数才能只在新增时响');
+});
+
+test('client.cjs：首个快照用服务端 config 播种偏好', () => {
+  assert.match(source, /resp\.config/, '服务端配置要生效，不能只读 localStorage');
+});
+
+// 2026-11-29 待审仍无声音：resume 是异步的，不等它完成就排音符会被吞；且冷启动时没有用户手势。
+test('client.cjs：resume 完成后再排音符', () => {
+  assert.match(source, /async function playChime/, 'playChime 要是 async');
+  assert.match(source, /await\s+ctx\.resume\(\)/, '必须先 await resume');
+  assert.ok(
+    source.indexOf('await ctx.resume()') < source.indexOf('createOscillator'),
+    'resume 必须排在排音符之前',
+  );
+});
+
+test('client.cjs：用户手势预热音频', () => {
+  assert.match(source, /function primeAudio/, '提供预热函数');
+  assert.match(source, /primeAudio\(\);/, '在点击时真的调用一次');
+});
+
+test('client.cjs：响铃带音频时钟探针与实例 id', () => {
+  assert.match(source, /INSTANCE_ID/, '多窗口要能分清是谁在响');
+  assert.match(source, /clockDelta/, '要报音频时钟是否真的在走');
+  assert.match(source, /probe: 'clock'/, '探针单独上报一次');
+  assert.match(source, /hidden/, '要记录发生时窗口是否隐藏');
+});
+
+test('client.cjs：旧偏好要迁移到新默认（提示音默认开）', () => {
+  assert.match(source, /PREFS_VERSION/, '要有偏好版本号');
+  assert.match(source, /parsed\.v !== PREFS_VERSION/, '读取时判断版本');
+  assert.match(source, /soundEnabled: DEFAULT_PREFS\.soundEnabled/, '旧偏好缺版本时按新默认补齐提示音');
+  assert.match(source, /v: PREFS_VERSION/, '写入要带版本号，避免每次都被覆盖');
+  assert.match(source, /prefsSource/, '自报里能看出偏好来自哪');
+});
+
+test('client.cjs：响铃与加载都向宿主自报', () => {
+  assert.match(source, /function reportClient/, '要有自报函数');
+  assert.match(source, /\/dsh-live-card\/report/, '打上报路由');
+  assert.match(source, /event: 'load'/, '加载时上报开关与音频状态');
+  assert.match(source, /ok: true/, '响铃成功要上报');
+});
+
+test('client.cjs：设置面板有试听按钮与音频状态', () => {
+  assert.match(source, /试听/, '能手动验证声音');
+  assert.match(source, /audioState|audio\s*state|音频/, '能看到音频状态');
+});
