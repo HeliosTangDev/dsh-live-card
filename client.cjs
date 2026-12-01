@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       soundEnabled: true,
       soundOnly: true,
       notify: 'never',
-      soundOnError: true,
+      soundOnError: false,
     };
 
     function formatDuration(ms) {
@@ -131,8 +131,17 @@ window.__ModuleLoader__.load({
       } catch {}
     }
 
+    // 同类响铃 1.5 秒内去重：事件与网关轮询可能各触发一次；并按类型计数便于定位多余声音。
+    const CHIME_DEDUPE_MS = 1500;
+    const chimeCounts = {};
+    const lastChimeAt = {};
     // 冷启动时音频上下文是 suspended，必须等 resume() 兑现后再排音符，否则那一声会被吞掉。
     async function playChime(kind) {
+      const nowMs = Date.now();
+      if (lastChimeAt[kind] && nowMs - lastChimeAt[kind] < CHIME_DEDUPE_MS) return;
+      lastChimeAt[kind] = nowMs;
+      chimeCounts[kind] = (chimeCounts[kind] || 0) + 1;
+      reportClient({ event: 'chime', kind, total: chimeCounts[kind], counts: { ...chimeCounts } });
       const before = audioStateLabel();
       const clock0 = (() => { try { const c = getAudioContext(); return c ? c.currentTime : -1; } catch { return -1; } })();
       const hiddenNow = (() => { try { return Boolean(document.hidden); } catch { return null; } })();

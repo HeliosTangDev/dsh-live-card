@@ -60,6 +60,16 @@ test('client.cjs：用户手势预热音频', () => {
   assert.match(source, /primeAudio\(\);/, '在点击时真的调用一次');
 });
 
+test('client.cjs：响铃去重并统计类型', () => {
+  assert.match(source, /CHIME_DEDUPE_MS/, '同类响铃要有去重窗口');
+  assert.match(source, /chimeCounts/, '要按类型计数');
+  assert.match(source, /event: 'chime'/, '每次响铃要上报类型，便于定位多余声音');
+});
+
+test('client.cjs：报错音默认关', () => {
+  assert.match(source, /soundOnError: false/, '错误提示音默认关，避免误响');
+});
+
 test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
   assert.match(source, /event: 'active'/, '切会话要自报');
   assert.match(source, /activeId:/, '报出实际用的当前会话 id');
