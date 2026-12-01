@@ -284,6 +284,36 @@ export function usageLine(usage, now) {
   return { balance, peak };
 }
 
+// 会话列表：当前会话排最前，其余按 待审 > 完成 > 运行中 > 待命，同类按更新时间倒序。
+const SESSION_PHASE_LABEL = { idle: '待命', thinking: '思考中', running_tool: '执行工具', streaming: '输出中', waiting_approval: '待审批', done: '已完成', error: '异常' };
+function sessionPhaseRank(phase) {
+  if (phase === 'waiting_approval') return 1;
+  if (phase === 'done') return 2;
+  if (phase === 'thinking' || phase === 'running_tool' || phase === 'streaming') return 3;
+  return 4;
+}
+
+export function sessionRows({ list, currentId } = {}) {
+  if (!Array.isArray(list)) return [];
+  const rows = list
+    .filter((item) => item && typeof item.sessionId === 'string' && item.sessionId)
+    .map((item) => ({
+      sessionId: item.sessionId,
+      phase: typeof item.phase === 'string' ? item.phase : 'idle',
+      phaseLabel: SESSION_PHASE_LABEL[item.phase] || '待命',
+      toolName: typeof item.toolName === 'string' ? item.toolName : null,
+      updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
+      isCurrent: item.sessionId === currentId,
+    }));
+  return rows.sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    const ra = sessionPhaseRank(a.phase);
+    const rb = sessionPhaseRank(b.phase);
+    if (ra !== rb) return ra - rb;
+    return b.updatedAt - a.updatedAt;
+  });
+}
+
 // 其他会话逐条列出：待审最先，其次未读完成，最后运行中；同类按更新时间倒序。
 const OTHERS_RANK = { waiting_approval: 0, done: 1 };
 function othersRank(phase) {

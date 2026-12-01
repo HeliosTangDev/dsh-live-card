@@ -60,6 +60,13 @@ test('client.cjs：用户手势预热音频', () => {
   assert.match(source, /primeAudio\(\);/, '在点击时真的调用一次');
 });
 
+test('client.cjs：会话列表逐条渲染并可点击', () => {
+  assert.match(source, /sessionsDetail/, '列表数据来自宿主下发的会话明细');
+  assert.match(source, /会话列表（点行切换）/, '面板是逐条列表而不是笼统汇总');
+  assert.match(source, /isCurrent/, '标出当前会话');
+  assert.match(source, /item\.phaseLabel/, '每行显示自己的状态');
+});
+
 test('client.cjs：响铃去重并统计类型', () => {
   assert.match(source, /CHIME_DEDUPE_MS/, '同类响铃要有去重窗口');
   assert.match(source, /chimeCounts/, '要按类型计数');

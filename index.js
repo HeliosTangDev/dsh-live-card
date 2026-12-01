@@ -1,6 +1,6 @@
 // dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
 // 不挂任何 waterfall 钩子（tools/pre-execute 等一律不碰），不影响工具执行。
-import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList } from './tracker.js';
+import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows } from './tracker.js';
 
 export const name = 'live-card';
 export const inject = [];
@@ -261,6 +261,7 @@ export function apply(ctx, rawConfig) {
       others,
       othersSummary: othersSummary(others),
       othersList: othersList(others),
+      sessionsDetail: sessionRows({ list: [...states.entries()].map(([key, st]) => ({ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt })), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, sessions: [...states.keys()] },
       rev: revision,
       serverNow: now,

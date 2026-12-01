@@ -13,6 +13,7 @@ import {
   formatSwitchClock,
   othersSummary,
   othersList,
+  sessionRows,
 } from '../tracker.js';
 
 const NOW = 1_800_000_000_000;
@@ -268,6 +269,23 @@ test('mapEvent：审批是 session/event 的子类型', () => {
   assert.equal(v.phase, 'waiting_approval');
   assert.equal(v.toolName, 'write');
   assert.equal(v.elapsedMs, 2000);
+});
+
+test('sessionRows：逐条列出会话，当前排最前，其余按优先级', () => {
+  const list = [
+    { sessionId: 'b', phase: 'running_tool', toolName: 'pwsh', updatedAt: 10 },
+    { sessionId: 'a', phase: 'waiting_approval', toolName: 'write', updatedAt: 5 },
+    { sessionId: 'c', phase: 'idle', toolName: null, updatedAt: 1 },
+    { sessionId: 'd', phase: 'done', toolName: 'read', updatedAt: 20 },
+  ];
+  const rows = sessionRows({ list, currentId: 'b' });
+  assert.deepEqual(rows.map((r) => r.sessionId), ['b', 'a', 'd', 'c'], '当前会话最前，其余待审>完成>运行中>待命');
+  assert.equal(rows[0].isCurrent, true);
+  assert.equal(rows[1].phaseLabel, '待审批');
+  assert.equal(rows[2].phaseLabel, '已完成');
+  assert.equal(rows[3].phaseLabel, '待命');
+  assert.deepEqual(sessionRows({ list: null, currentId: null }), []);
+  assert.equal(sessionRows({ list: [{ phase: 'x' }], currentId: null }).length, 0, '缺 id 的条目丢弃');
 });
 
 test('doneAt：进过完成就留时间戳，不被后续事件抹掉', () => {

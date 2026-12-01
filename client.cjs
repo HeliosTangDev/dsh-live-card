@@ -249,6 +249,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
+      const [sessionsDetail, setSessionsDetail] = useState([]);
       const [listOpen, setListOpen] = useState(false);
       const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
       const sessionStore = typeof useSessions === 'function' ? useSessions((s) => s) : null;
@@ -296,6 +297,7 @@ window.__ModuleLoader__.load({
               setUsage(resp.usage && typeof resp.usage === 'object' ? resp.usage : null);
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
+              setSessionsDetail(Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
                 prefsSeeded.current = true;
@@ -496,18 +498,19 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          summary && summary.total
+          (summary && summary.total) || sessionsDetail.length > 1
             ? h('button', {
                 type: 'button',
                 onClick: () => setListOpen((prev) => !prev),
                 title: '展开其他会话列表（数字＝该状态的会话个数），点行切过去',
                 style: { ...pill(listOpen), fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 },
               },
-              summary.running ? h('span', { style: { color: '#38bdf8' } }, '● 运行中 ' + summary.running) : null,
-              summary.approval ? h('span', { style: { color: '#fb923c' } }, '⚠ 待审 ' + summary.approval) : null,
-              summary.done ? h('span', { style: { color: '#22c55e' } }, '✓ 完成 ' + summary.done) : null)
+              summary && summary.running ? h('span', { style: { color: '#38bdf8' } }, '● 运行中 ' + summary.running) : null,
+              summary && summary.approval ? h('span', { style: { color: '#fb923c' } }, '⚠ 待审 ' + summary.approval) : null,
+              summary && summary.done ? h('span', { style: { color: '#22c55e' } }, '✓ 完成 ' + summary.done) : null,
+              !summary || !summary.total ? h('span', { style: { color: '#cbd5e1' } }, '会话 ' + sessionsDetail.length) : null)
             : null,
-          listOpen && othersList.length
+          listOpen && sessionsDetail.length
             ? h(
                 'div',
                 {
@@ -523,8 +526,8 @@ window.__ModuleLoader__.load({
                     boxShadow: '0 14px 32px rgba(0,0,0,0.35)',
                   },
                 },
-                h('div', { style: { fontSize: 12, fontWeight: 700, margin: '2px 4px 6px' } }, '其他会话'),
-                othersList.map((item) =>
+                h('div', { style: { fontSize: 12, fontWeight: 700, margin: '2px 4px 6px' } }, '会话列表（点行切换）'),
+                sessionsDetail.map((item) =>
                   h(
                     'button',
                     {
@@ -548,10 +551,10 @@ window.__ModuleLoader__.load({
                         textAlign: 'left',
                       },
                     },
-                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, titleOf(item.sessionId)),
+                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (item.isCurrent ? '▸ ' : '') + titleOf(item.sessionId)),
                     h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
                       item.toolName ? h('span', { style: { color: '#94a3b8' } }, item.toolName) : null,
-                      h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, OTHERS_LABEL[item.phase] || item.phase),
+                      h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),
                   ),
                 ),
