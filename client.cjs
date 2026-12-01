@@ -553,7 +553,6 @@ window.__ModuleLoader__.load({
                     },
                     h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (item.isCurrent ? '▸ ' : '') + titleOf(item.sessionId)),
                     h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
-                      item.toolName ? h('span', { style: { color: '#94a3b8' } }, item.toolName) : null,
                       h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),
                   ),
