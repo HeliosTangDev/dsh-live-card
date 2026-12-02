@@ -118,3 +118,10 @@ test('client.cjs：设置面板有试听按钮与音频状态', () => {
   assert.match(source, /试听/, '能手动验证声音');
   assert.match(source, /audioState|audio\s*state|音频/, '能看到音频状态');
 });
+
+test('client.cjs：切换走 slot props 的 uiWorkspace，并标记已读', () => {
+  assert.match(source, /props\.uiWorkspace/, '优先用 shell 传下来的 uiWorkspace');
+  assert.match(source, /markSeen/, '点行要先标记已读');
+  assert.match(source, /useState\(true\)/, '列表默认展开');
+  assert.match(source, /event: 'switch'/, '切换结果要自报，便于定位');
+});

@@ -239,7 +239,8 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function LiveCardOverlay({ useSessions, dshCtx }) {
+    function LiveCardOverlay(props) {
+      const { useSessions, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       const activeId =
@@ -250,7 +251,7 @@ window.__ModuleLoader__.load({
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
       const [sessionsDetail, setSessionsDetail] = useState([]);
-      const [listOpen, setListOpen] = useState(false);
+      const [listOpen, setListOpen] = useState(true);
       const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
       const sessionStore = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const [usage, setUsage] = useState(null);
@@ -392,15 +393,37 @@ window.__ModuleLoader__.load({
       const setPref = (patch) => setPrefs(writePrefs(patch));
 
       const switchTo = (sid) => {
-        try {
-          const uw = dshCtx?.uiWorkspace;
-          if (uw && typeof uw.openSession === 'function') {
-            uw.openSession(sid);
-            return;
+        const tries = [
+          ['props.uiWorkspace', props && props.uiWorkspace],
+          ['ctx.uiWorkspace', dshCtx && dshCtx.uiWorkspace],
+        ];
+        for (const [label, uw] of tries) {
+          try {
+            if (uw && typeof uw.openSession === 'function') {
+              uw.openSession(sid);
+              reportClient({ event: 'switch', sid, via: label, ok: true });
+              return true;
+            }
+          } catch (error) {
+            reportClient({ event: 'switch', sid, via: label, ok: false, error: String(error) });
           }
-          const sessions = dshCtx?.sessions;
-          if (sessions && typeof sessions.retain === 'function') sessions.retain(sid, { source: 'mainView' });
-        } catch {}
+        }
+        for (const [label, ctl] of [['props.sessions', props && props.sessions], ['ctx.sessions', dshCtx && dshCtx.sessions]]) {
+          try {
+            if (ctl && typeof ctl.retain === 'function') {
+              ctl.retain(sid, { source: 'mainView' });
+              reportClient({ event: 'switch', sid, via: label, ok: true });
+              return true;
+            }
+          } catch (error) {
+            reportClient({ event: 'switch', sid, via: label, ok: false, error: String(error) });
+          }
+        }
+        reportClient({ event: 'switch', sid, via: 'none', ok: false });
+        return false;
+      };
+      const markSeen = (sid) => {
+        try { void fetch(SNAPSHOT + '?wait=0&seen=' + encodeURIComponent(sid), { cache: 'no-store' }).catch(() => {}); } catch {}
       };
 
       const anchor = prefs.position === 'bottom-right' ? { bottom: 18, right: 18 } : { top: 14, right: 18 };
@@ -534,7 +557,7 @@ window.__ModuleLoader__.load({
                       key: item.sessionId,
                       type: 'button',
                       title: '切到这个会话',
-                      onClick: () => { switchTo(item.sessionId); setListOpen(false); },
+                      onClick: () => { markSeen(item.sessionId); switchTo(item.sessionId); setListOpen(false); },
                       style: {
                         display: 'flex',
                         width: '100%',

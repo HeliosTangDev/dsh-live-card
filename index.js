@@ -282,6 +282,12 @@ export function apply(ctx, rawConfig) {
       try {
         const u = new URL(req.url, 'http://127.0.0.1');
         sessionId = u.searchParams.get('sessionId') || undefined;
+        const seenId = u.searchParams.get('seen');
+        if (seenId) {
+          viewedAt.set(seenId, Date.now());
+          revision += 1;
+          wakeWaiters();
+        }
         wait = Math.min(25000, Math.max(0, Number(u.searchParams.get('wait')) || 0));
         const rawRev = u.searchParams.get('rev');
         waitRev = rawRev === null ? null : Number(rawRev);
