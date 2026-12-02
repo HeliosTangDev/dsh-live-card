@@ -265,12 +265,18 @@ window.__ModuleLoader__.load({
     // 外层直接调会把整条 hook 链打断成 React #311）。这里把返回值原样上报，字段名靠真机样本定。
     function SessionProbe({ useSessionStatus, onId }) {
       const st = useSessionStatus();
+      const lastReport = useRef('');
       useEffect(() => {
         try {
           const id = st && (st.sessionId || st.id || (st.session && (st.session.id || st.session.sessionId)) || (st.header && st.header.id)) || null;
           let sample = null;
           try { sample = JSON.stringify(st); } catch { sample = null; }
-          reportClient({ event: 'probe:status', id: id || null, keys: st ? Object.keys(st).slice(0, 16) : null, sample: sample ? sample.slice(0, 300) : null });
+          // 同一份结构只报一次：这个 hook 每帧都可能给新对象，不挡会刷屏并挤掉别的自报。
+          const sig = String(id) + '|' + (sample || '');
+          if (sig !== lastReport.current) {
+            lastReport.current = sig;
+            reportClient({ event: 'probe:status', id: id || null, keys: st ? Object.keys(st).slice(0, 16) : null, sample: sample ? sample.slice(0, 300) : null });
+          }
           if (id) onId(String(id));
         } catch {}
       }, [st, onId]);
