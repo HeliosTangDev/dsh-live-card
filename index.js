@@ -290,11 +290,13 @@ export function apply(ctx, rawConfig) {
       doneList: [...states.entries()].filter(([, st]) => st && st.doneAt > 0).slice(0, 20).map(([key, st]) => ({ sessionId: key, doneAt: st.doneAt })),
       sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
         const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
-        const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
-        // 列「需要看一眼」的会话：运行中、待审、未读完成；看过的完成即消失。
-        // 当前会话也在列表里，由客户端用 ▸ 标出来（2026-12-02 本人选定：宁可我这一条也在，也要能一眼认出自己）。
-        const keep = running || st.phase === 'waiting_approval' || unseenDone;
-        return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }] : [];
+        // 列表是切换入口：所有被跟踪的会话都列（2026-12-02 本人「换了会话点的，跳转不了」——
+        // 之前只列"需要看一眼"的，别的会话空闲就被滤掉，列表里只剩自己、点了没反应）。
+        // 状态用显示态：未读完成显示「已完成」；看过的完成立刻回落待命（2026-12-02 本人要求）；
+        // 其余交给 statusView（完成闪 8 秒后自然回落）。
+        const shown = statusView(st, config, now);
+        const phase = unseenDone ? 'done' : (st.phase === 'done' ? 'idle' : shown.phase);
+        return [{ sessionId: key, phase, toolName: shown.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
       }), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
       rev: revision,
