@@ -11,7 +11,7 @@ const source = readFileSync(join(here, '..', 'client.cjs'), 'utf8');
 // 只读整棵 store 会拿不到 id，卡片会退回「最后有事件的那个会话」。
 test('client.cjs：当前会话 id 不走 useSessions（会 null.getSnapshot 崩）', () => {
   assert.match(source, /ctx\.sessions|dshCtx\.sessions/, '从受保护的 store 快照取');
-  assert.doesNotMatch(source, /useSessions\(/, '不再调用会崩的 hook');
+  assert.match(source, /useSessions\(\(s\) => \(s && s\.byId\)/, '标题必须走 useSessions 的 byId（0.5.2 删掉后标题退化）');
 });
 
 test('client.cjs：切会话走 uiWorkspace.openSession', () => {

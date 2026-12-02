@@ -253,7 +253,7 @@ window.__ModuleLoader__.load({
       }
     }
     function LiveCardOverlay(props) {
-      const { dshCtx } = props;
+      const { useSessions, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
@@ -277,7 +277,8 @@ window.__ModuleLoader__.load({
       const [sessionsDetail, setSessionsDetail] = useState([]);
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
-      const sessionsById = storeSnap && storeSnap.byId ? storeSnap.byId : null;
+      // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
+      const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : (storeSnap && storeSnap.byId ? storeSnap.byId : null);
       const sessionStore = storeSnap || null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
