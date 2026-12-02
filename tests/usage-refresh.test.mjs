@@ -258,7 +258,7 @@ test('usage-refresh：60 秒内重复 done 不再强制刷新', async () => {
   assert.equal(counters.refreshBalance, once, '节流窗口内不重复强制刷新');
 });
 
-test('会话列表：看过的完成会话仍留在列表里，只是状态回落待命', async () => {
+test('会话列表：看过的完成会话从列表消失（回到"只列需要看一眼的"）', async () => {
   const { ctx, handlers, routes } = makeCtx();
   apply(ctx, {});
   await tick();
@@ -269,12 +269,10 @@ test('会话列表：看过的完成会话仍留在列表里，只是状态回�
   assert.ok(before.sessionsDetail.some((r) => r.sessionId === 'B' && r.phase === 'done'));
   await snapshotAsync(routes, '?wait=0&seen=B');
   const after = snapshot(routes, '?sessionId=A');
-  const b = after.sessionsDetail.find((r) => r.sessionId === 'B');
-  assert.ok(b, '看过的会话仍在列表里（列表是切换入口，不能消失）');
-  assert.equal(b.phase, 'idle', '看过之后回落待命，不再挂「已完成」');
+  assert.ok(!after.sessionsDetail.some((r) => r.sessionId === 'B'), '看过后不再出现在列表');
 });
 
-test('会话列表：空闲会话也在列表里（否则没有可切换的行）', async () => {
+test('会话列表：空闲的别的会话不列（只有需要看一眼的才列）', async () => {
   const { ctx, handlers, routes } = makeCtx();
   apply(ctx, {});
   await tick();
@@ -284,9 +282,7 @@ test('会话列表：空闲会话也在列表里（否则没有可切换的行�
   onEvent({ sessionId: 'C', now: Date.now() }, { type: 'tool/call', data: { name: 'read' } });
   status({ sessionId: 'C', now: Date.now() }, { status: 'idle' });
   const snap = snapshot(routes, '?sessionId=A');
-  const c = snap.sessionsDetail.find((r) => r.sessionId === 'C');
-  assert.ok(c, '空闲会话必须留在列表里，否则列表里只剩自己、点了没反应');
-  assert.equal(c.phase, 'idle');
+  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'C'), '空闲会话不占列表位置');
 });
 test('会话列表：当前会话留在列表里并带 isCurrent（客户端据此标 ▸）', async () => {
   const { ctx, handlers, routes } = makeCtx();
@@ -315,7 +311,6 @@ test('会话列表：轮询当次即把「正在看的会话」标已读（完�
   const snap = snapshot(routes, '?wait=0');
   assert.equal(snap.sessionId, 'A', '不带 sessionId 时解析到 lastActive');
   const row = snap.sessionsDetail.find((r) => r.sessionId === 'A');
-  assert.ok(row, '看过的会话仍留在列表里（切换入口）');
-  assert.equal(row.phase, 'idle', '看完即回落待命，不再挂成未读完成');
+  assert.ok(!row, '看完即不再作为未读完成列出（回到"只列需要看一眼的"）');
   assert.equal(snap.view.phase, 'done', '主卡片仍按完成态显示（8 秒后由 statusView 回落待命）');
 });

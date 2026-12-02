@@ -462,33 +462,9 @@ window.__ModuleLoader__.load({
         if (typeof t === 'string' && t.trim()) return t.trim();
         return '…' + String(sid).slice(-6);
       };
-      // 列表行 = 会话库里的全部会话（byId）∪ 宿主跟踪到的会话；宿主状态只用来覆盖 phase。
-      // 2026-12-02 真机教训：宿主只在"发过事件"时跟踪会话，冷启动后列表里只剩自己，点了当然没反应。
-      const listRows = (() => {
-        const byId = sessionsById && typeof sessionsById === 'object' ? sessionsById : null;
-        const detail = new Map();
-        for (const row of sessionsDetail) if (row && row.sessionId) detail.set(row.sessionId, row);
-        const rows = [];
-        const used = new Set();
-        if (byId) {
-          for (const id of Object.keys(byId)) {
-            const rec = byId[id] || {};
-            if (rec.blank === true || rec.origin === 'subagent') continue;
-            const d = detail.get(id) || null;
-            used.add(id);
-            rows.push({
-              sessionId: id,
-              title: (d && d.title) || rec.displayTitle || rec.title || null,
-              phase: d ? d.phase : 'idle',
-              phaseLabel: d ? d.phaseLabel : '待命',
-              isCurrent: d ? Boolean(d.isCurrent) : id === selfSessionId,
-            });
-          }
-        }
-        for (const row of sessionsDetail) if (row && row.sessionId && !used.has(row.sessionId)) rows.push(row);
-        rows.sort((a, b) => TITLE_COLLATOR.compare(a.title || a.sessionId, b.title || b.sessionId));
-        return rows;
-      })();
+      // 列表行直接用宿主下发的 sessionsDetail（只含需要看一眼的 + 当前会话，宿主已按拼音排好）。
+      // 2026-12-02 23:2x 本人「那列表就改回去」：撤销"列出会话库全部会话"的做法。
+      const listRows = sessionsDetail;
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
       const line = usage && usage.line ? usage.line : null;
       const balanceText = line && line.balance ? line.balance.text : '';

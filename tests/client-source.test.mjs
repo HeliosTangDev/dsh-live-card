@@ -187,11 +187,9 @@ test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
   assert.doesNotMatch(branch, /setListOpen\(false\)/, '切换后不许把列表收起');
 });
 
-test('client.cjs：列表行 = 会话库全部会话 ∪ 宿主跟踪到的会话（不能只靠宿主）', () => {
-  assert.match(source, /const listRows = \(\(\) => \{/, '要有合并步骤');
-  assert.match(source, /Object\.keys\(byId\)/, '以 byId 为底列出会话库里的所有会话');
-  assert.match(source, /TITLE_COLLATOR\.compare/, '客户端自己按拼音排（宿主只给状态）');
-  assert.match(source, /listRows\.map\(\(item\)/, '渲染的是合并后的行');
+test('client.cjs：列表行直接用宿主下发的会话明细（不自己拼全会话）', () => {
+  assert.match(source, /const listRows = sessionsDetail/, '渲染宿主给的行即可');
+  assert.doesNotMatch(source, /Object\.keys\(byId\)/, '不再把会话库全部会话塞进列表');
 });
 
 test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {

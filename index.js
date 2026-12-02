@@ -290,10 +290,11 @@ export function apply(ctx, rawConfig) {
       doneList: [...states.entries()].filter(([, st]) => st && st.doneAt > 0).slice(0, 20).map(([key, st]) => ({ sessionId: key, doneAt: st.doneAt })),
       sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
         const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
-        // 列表是切换入口：所有被跟踪的会话都列（2026-12-02 本人「换了会话点的，跳转不了」——
-        // 之前只列"需要看一眼"的，别的会话空闲就被滤掉，列表里只剩自己、点了没反应）。
-        // 状态用显示态：未读完成显示「已完成」；看过的完成立刻回落待命（2026-12-02 本人要求）；
-        // 其余交给 statusView（完成闪 8 秒后自然回落）。
+        // 2026-12-02 23:2x 本人「那列表就改回去」：只列需要看一眼的（运行中/待审/未读完成）+ 当前会话，
+        // 不把会话库里所有会话都堆进来。
+        const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
+        const keep = running || st.phase === 'waiting_approval' || unseenDone;
+        if (!keep) return [];
         const shown = statusView(st, config, now);
         const phase = unseenDone ? 'done' : (st.phase === 'done' ? 'idle' : shown.phase);
         return [{ sessionId: key, phase, toolName: shown.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
