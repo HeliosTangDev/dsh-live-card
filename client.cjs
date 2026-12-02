@@ -698,14 +698,12 @@ window.__ModuleLoader__.load({
                     {
                       key: item.sessionId,
                       type: 'button',
-                      title: item.isCurrent ? '当前会话（点它不切换）' : '切到这个会话',
+                      title: '切到这个会话',
                       onClick: () => {
-                        // 自己那一行点了等于切到自己：不切换、不标已读、也不收起面板，否则看起来像"一点就收"。
-                        if (item.isCurrent || item.sessionId === selfSessionId) {
-                          reportClient({ event: 'list-click', sid: item.sessionId, self: true, action: 'noop' });
-                          return;
-                        }
-                        reportClient({ event: 'list-click', sid: item.sessionId, self: false, action: 'switch' });
+                        // 每一行都真的发起跳转（2026-12-02：曾对 isCurrent 行做空操作，但"谁是自己"由宿主按
+                        // "最近有事件"判定，切到别的会话后会指错，导致那一行点了没反应；openSession 本身幂等）。
+                        const selfLike = Boolean(item.isCurrent);
+                        reportClient({ event: 'list-click', sid: item.sessionId, self: selfLike, action: 'switch' });
                         markSeen(item.sessionId);
                         switchTo(item.sessionId);
                         // 不收起列表：2026-12-02 本人要求「跳过去后列表保持展开」，方便连着切几个会话。

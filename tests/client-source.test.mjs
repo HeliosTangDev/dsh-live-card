@@ -174,12 +174,10 @@ test('client.cjs：跳转自报要能定位（试过哪些路、ctx 上有没有
   assert.match(source, /ctxKeys:/, '加载时把 ctx 的键名报出来');
 });
 
-test('client.cjs：点「自己那一行」是空操作（不切换、不收起面板）', () => {
-  assert.match(source, /item\.isCurrent \|\| item\.sessionId === selfSessionId/, '按 isCurrent 与宿主回显 id 双条件判自己');
-  assert.match(source, /action: 'noop'/, '自己那行只自报 noop，不调 switchTo');
-  assert.match(source, /setSelfSessionId\(resp\.sessionId\)/, '回显的当前会话 id 要存下来');
-  const onSelf = source.slice(source.indexOf("if (item.isCurrent || item.sessionId === selfSessionId)"), source.indexOf("markSeen(item.sessionId);"));
-  assert.doesNotMatch(onSelf, /switchTo\(/, 'noop 分支里不许出现 switchTo');
+test('client.cjs：每一行点击都要真的发起跳转（不许吞点击）', () => {
+  assert.match(source, /action: 'switch'/, '点击统一走 switch 分支');
+  assert.doesNotMatch(source, /action: 'noop'/, '不再有"点了什么都不做"的分支');
+  assert.match(source, /const selfLike = Boolean\(item\.isCurrent\)/, '当前行标记只用于自报，不影响是否跳转');
 });
 
 test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
