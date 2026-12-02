@@ -9,9 +9,9 @@ const source = readFileSync(join(here, '..', 'client.cjs'), 'utf8');
 
 // 多窗口修复的回归断言：当前会话 id 必须通过 `s.current`（列表模型快照里的当前会话键）取，
 // 只读整棵 store 会拿不到 id，卡片会退回「最后有事件的那个会话」。
-test('client.cjs：当前会话 id 用 useSessions(s => s.current) 取', () => {
-  assert.match(source, /useSessions\(\s*\(?s\)?\s*=>\s*[^)]*\.current/, '必须从 store 快照里读 current');
-  assert.doesNotMatch(source, /useSessions\(\(s\)\s*=>\s*s\)\s*;/, '不能只把整棵 store 当状态用');
+test('client.cjs：当前会话 id 不走 useSessions（会 null.getSnapshot 崩）', () => {
+  assert.match(source, /ctx\.sessions|dshCtx\.sessions/, '从受保护的 store 快照取');
+  assert.doesNotMatch(source, /useSessions\(/, '不再调用会崩的 hook');
 });
 
 test('client.cjs：切会话走 uiWorkspace.openSession', () => {
@@ -142,5 +142,5 @@ test('client.cjs：界面控制器与当前会话取自插件 ctx', () => {
 });
 test('client.cjs：当前会话优先取 useSessionStatus', () => {
   assert.match(source, /useSessionStatus/, 'props 里有该 hook');
-  assert.match(source, /statusId \|\| hookId/, '当前会话 id 优先用会话状态里的 id');
+  assert.match(source, /statusId \|\| \(storeSnap/, '当前会话 id 优先用会话状态里的 id');
 });

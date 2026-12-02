@@ -253,7 +253,7 @@ window.__ModuleLoader__.load({
       }
     }
     function LiveCardOverlay(props) {
-      const { useSessions, useSessionStatus, dshCtx } = props;
+      const { useSessionStatus, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
@@ -272,18 +272,16 @@ window.__ModuleLoader__.load({
       const statusId = sessionStatus
         ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
         : null;
-      const hookId = typeof useSessions === 'function'
-        ? useSessions((s) => (s && (s.current ?? s.currentSessionId ?? s.activeSessionId ?? s.selectedSessionId)) ?? null)
-        : null;
-      const activeId = statusId || hookId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
+      // 不再调用 props.useSessions：它在 store 未就绪时会 null.getSnapshot 抛错（实测导致整块浮层消失）。
+      const activeId = statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
       const [sessionsDetail, setSessionsDetail] = useState([]);
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
-      const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
-      const sessionStore = typeof useSessions === 'function' ? useSessions((s) => s) : null;
+      const sessionsById = storeSnap && storeSnap.byId ? storeSnap.byId : null;
+      const sessionStore = storeSnap || null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
       const [open, setOpen] = useState(false);
