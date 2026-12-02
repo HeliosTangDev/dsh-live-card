@@ -276,9 +276,10 @@ test('会话列表：不列当前会话本身', async () => {
   apply(ctx, {});
   await tick();
   const onEvent = handlers.get('session/event');
-  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'turn/end' });
-  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
+  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
+  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'read' } });
+  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'turn/end' });
   const snap = snapshot(routes, '?sessionId=A');
-  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'A'), '当前会话已在卡片上，列表不再列它');
+  assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'A'), '宿主不只挑需要看一眼的；谁是自己由客户端过滤');
   assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'B'));
 });

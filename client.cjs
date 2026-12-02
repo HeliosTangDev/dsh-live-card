@@ -300,7 +300,8 @@ window.__ModuleLoader__.load({
               setUsage(resp.usage && typeof resp.usage === 'object' ? resp.usage : null);
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
-              setSessionsDetail(Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : []);
+              const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
+              setSessionsDetail(activeId ? rowList.filter((r) => r && r.sessionId !== activeId) : rowList);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
                 prefsSeeded.current = true;

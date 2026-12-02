@@ -63,6 +63,7 @@ export function apply(ctx, rawConfig) {
   const waiters = new Set();
   const approvalSeen = { count: 0, lastAt: 0, sub: null };
   let clientReport = null;
+  const clientByKind = {};
   let gateway = null;
   let pendingApprovalIds = new Set();
   // DSH 自己判断「有没有待审批」用的就是网关的 pending remote events（见 dsh-api-session-controller 的 pendingInput），
@@ -266,10 +267,10 @@ export function apply(ctx, rawConfig) {
         const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
         // 只列「需要看一眼」的会话：当前、运行中、待审、或未读完成；看过就消失。
         // 当前会话本身就在卡片上，列表只列别的会话里需要看一眼的。
-        const keep = key !== sid && (running || st.phase === 'waiting_approval' || unseenDone);
+        const keep = running || st.phase === 'waiting_approval' || unseenDone;
         return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt }] : [];
       }), currentId: sid }),
-      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, sessions: [...states.keys()] },
+      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
       rev: revision,
       serverNow: now,
     };
@@ -310,7 +311,7 @@ export function apply(ctx, rawConfig) {
           settled = true;
           if (timer) clearTimeout(timer);
           waiters.delete(wake);
-          sendJson(res, buildSnapshot(sessionId, !(seenId && !sessionId)));
+          sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
         };
         const wake = () => finish();
         timer = setTimeout(finish, wait);
@@ -318,7 +319,7 @@ export function apply(ctx, rawConfig) {
         waiters.add(wake);
         return;
       }
-      sendJson(res, buildSnapshot(sessionId, !(seenId && !sessionId)));
+      sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
     };
     let dispose;
     try {
@@ -339,7 +340,11 @@ export function apply(ctx, rawConfig) {
         const raw = u.searchParams.get('data') || '';
         if (raw && raw.length <= 2048) {
           const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') clientReport = { ...parsed, at: Date.now() };
+          if (parsed && typeof parsed === 'object') {
+            clientReport = { ...parsed, at: Date.now() };
+            const kindKey = typeof parsed.event === 'string' ? parsed.event : (typeof parsed.probe === 'string' ? 'probe:' + parsed.probe : 'other');
+            clientByKind[kindKey] = clientReport;
+          }
         }
       } catch {}
       sendJson(res, { ok: true });
