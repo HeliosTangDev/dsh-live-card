@@ -340,7 +340,7 @@ export function apply(ctx, rawConfig) {
           settled = true;
           if (timer) clearTimeout(timer);
           waiters.delete(wake);
-          sendJson(res, buildSnapshot(sessionId, true));
+          sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
         };
         const wake = () => finish();
         timer = setTimeout(finish, wait);
@@ -348,7 +348,7 @@ export function apply(ctx, rawConfig) {
         waiters.add(wake);
         return;
       }
-      sendJson(res, buildSnapshot(sessionId, true));
+      sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
     };
     let dispose;
     try {

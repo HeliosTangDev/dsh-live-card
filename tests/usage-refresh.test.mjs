@@ -300,17 +300,19 @@ test('会话列表：当前会话留在列表里并带 isCurrent（客户端据�
   assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'B'));
 });
 
-test('会话列表：轮询当次即把「正在看的会话」标已读（完成后不挂成未读）', async () => {
+test('会话列表：轮询不会把未读完成标成已读（只有 ?seen= 才算看过）', async () => {
   const { ctx, handlers, routes } = makeCtx();
   apply(ctx, {});
   await tick();
   const onEvent = handlers.get('session/event');
   onEvent({ sessionId: 'A', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
   onEvent({ sessionId: 'A', now: Date.now() }, { type: 'turn/end' });
-  // 不带 sessionId 时宿主按 lastActive 解析成 A，也应视为「已看」
+  // 2026-12-02：轮询按 lastActive 标已读会误伤别的窗口（本人「这个情况应该是完成啊」），改成只有 ?seen= 才算看过
   const snap = snapshot(routes, '?wait=0');
-  assert.equal(snap.sessionId, 'A', '不带 sessionId 时解析到 lastActive');
   const row = snap.sessionsDetail.find((r) => r.sessionId === 'A');
-  assert.ok(!row, '看完即不再作为未读完成列出（回到"只列需要看一眼的"）');
-  assert.equal(snap.view.phase, 'done', '主卡片仍按完成态显示（8 秒后由 statusView 回落待命）');
+  assert.ok(row, '轮询后仍应作为未读完成列出');
+  assert.equal(row.phase, 'done', '状态仍是已完成');
+  await snapshotAsync(routes, '?wait=0&seen=A');
+  const after = snapshot(routes, '?wait=0');
+  assert.ok(!after.sessionsDetail.some((r) => r.sessionId === 'A'), '显式看过之后才不再列出');
 });
