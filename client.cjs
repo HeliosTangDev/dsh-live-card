@@ -679,7 +679,7 @@ window.__ModuleLoader__.load({
                         reportClient({ event: 'list-click', sid: item.sessionId, self: false, action: 'switch' });
                         markSeen(item.sessionId);
                         switchTo(item.sessionId);
-                        setListOpen(false);
+                        // 不收起列表：2026-12-02 本人要求「跳过去后列表保持展开」，方便连着切几个会话。
                       },
                       style: {
                         display: 'flex',

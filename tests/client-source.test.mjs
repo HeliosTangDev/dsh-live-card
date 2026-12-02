@@ -182,6 +182,13 @@ test('client.cjs：点「自己那一行」是空操作（不切换、不收起�
   assert.doesNotMatch(onSelf, /switchTo\(/, 'noop 分支里不许出现 switchTo');
 });
 
+test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
+  const start = source.indexOf("action: 'switch'");
+  assert.ok(start >= 0, '找不到切换分支');
+  const branch = source.slice(start, start + 400);
+  assert.doesNotMatch(branch, /setListOpen\(false\)/, '切换后不许把列表收起');
+});
+
 test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {
   assert.match(source, /item\.title \|\| titleOf\(item\.sessionId\)/, '显示名必须和宿主排序用的标题同源');
 });
