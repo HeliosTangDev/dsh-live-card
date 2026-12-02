@@ -295,6 +295,7 @@ window.__ModuleLoader__.load({
           statusKeys: null,
           location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
           phaseSample: storeSnap && storeSnap.phase ? JSON.stringify(storeSnap.phase).slice(0, 240) : null,
+          byIdSample: (() => { try { const b = storeSnap && storeSnap.byId; const k = b && Object.keys(b)[0]; return k ? { key: k, value: JSON.stringify(b[k]).slice(0, 240) } : null; } catch { return null; } })(),
           statusId: statusId || null,
           activeId: activeId || null,
           current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,
@@ -399,8 +400,10 @@ window.__ModuleLoader__.load({
       // 会话标题取列表模型的 displayTitle，取不到就退化成 id 末 6 位。
       const titleOf = (sid) => {
         const rec = sessionsById && sessionsById[sid];
-        const t = rec && (rec.displayTitle || rec.title || rec.name);
-        return typeof t === 'string' && t.trim() ? t.trim() : '…' + String(sid).slice(-6);
+        const deep = rec && rec.record && rec.record.rows && rec.record.rows.title;
+        const t = (rec && (rec.displayTitle || rec.title || rec.name || rec.label || rec.summary)) || (deep && deep.val);
+        if (typeof t === 'string' && t.trim()) return t.trim();
+        return '…' + String(sid).slice(-6);
       };
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
       const line = usage && usage.line ? usage.line : null;

@@ -144,3 +144,7 @@ test('client.cjs：不调用会抛异常的 hook', () => {
   assert.doesNotMatch(source, /useSessionStatus\(\)/, '抛一次就会触发 React #311');
   assert.match(source, /phaseSample/, '把 store 的 phase 结构报出来便于定位');
 });
+test('client.cjs：会话标题字段兼容多种命名', () => {
+  assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
+  assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');
+});
