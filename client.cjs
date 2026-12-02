@@ -506,9 +506,19 @@ window.__ModuleLoader__.load({
                   ),
                 ),
                 h(SettingsRow, { label: '列表宽度' },
-                  [200, 240, 320].map((w) =>
-                    h('button', { key: w, type: 'button', onClick: () => setPref({ listWidth: w }), style: pill(prefs.listWidth === w) }, String(w)),
-                  ),
+                  h('input', {
+                    type: 'number',
+                    min: 160,
+                    max: 520,
+                    step: 10,
+                    value: prefs.listWidth,
+                    onChange: (e) => {
+                      const raw = Number(e && e.target ? e.target.value : NaN);
+                      if (!Number.isFinite(raw)) return;
+                      setPref({ listWidth: Math.max(160, Math.min(520, Math.round(raw))) });
+                    },
+                    style: { width: 64, padding: '3px 6px', fontSize: 11, background: 'transparent', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.35)', borderRadius: 6 },
+                  }),
                 ),
                 h(SettingsRow, { label: '提示音' },
                   h('button', { type: 'button', onClick: () => setPref({ soundEnabled: !prefs.soundEnabled }), style: pill(prefs.soundEnabled) }, prefs.soundEnabled ? '开' : '关'),

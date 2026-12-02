@@ -130,3 +130,8 @@ test('client.cjs：会话列表宽度可调', () => {
   assert.match(source, /width: prefs\.listWidth/, '面板宽度取偏好而不是写死');
   assert.match(source, /label: '列表宽度'/, '设置面板能调');
 });
+test('client.cjs：列表宽度可直接输入数值', () => {
+  assert.match(source, /type: 'number'/, '要有数字输入框');
+  assert.match(source, /Math\.max\(160/, '下限夹取');
+  assert.match(source, /Math\.min\(520/, '上限夹取');
+});
