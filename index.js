@@ -291,11 +291,11 @@ export function apply(ctx, rawConfig) {
       sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
         const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
         const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
-        // 只列「需要看一眼」的会话：当前、运行中、待审、或未读完成；看过就消失。
-        // 当前会话本身就在卡片上，列表只列别的会话里需要看一眼的。
-        const keep = running || st.phase === 'waiting_approval' || unseenDone;
+        // 只列「需要看一眼」的**别的**会话：运行中、待审、或未读完成；看过的完成即消失。
+        // 当前会话（本窗口正在看的那个）不进列表——它就在卡片上，显示「已完成」会让人以为还有未读。
+        const keep = key !== sid && (running || st.phase === 'waiting_approval' || unseenDone);
         return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }] : [];
-      }), currentId: sid }),
+      }), currentId: sid, excludeCurrent: true }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
       rev: revision,
       serverNow: now,
@@ -337,7 +337,7 @@ export function apply(ctx, rawConfig) {
           settled = true;
           if (timer) clearTimeout(timer);
           waiters.delete(wake);
-          sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
+          sendJson(res, buildSnapshot(sessionId, true));
         };
         const wake = () => finish();
         timer = setTimeout(finish, wait);
@@ -345,7 +345,7 @@ export function apply(ctx, rawConfig) {
         waiters.add(wake);
         return;
       }
-      sendJson(res, buildSnapshot(sessionId, Boolean(sessionId)));
+      sendJson(res, buildSnapshot(sessionId, true));
     };
     let dispose;
     try {

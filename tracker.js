@@ -296,10 +296,12 @@ function sessionSortKey(row) {
   return (row && (row.title || row.sessionId)) || '';
 }
 
-export function sessionRows({ list, currentId } = {}) {
+export function sessionRows({ list, currentId, excludeCurrent = false } = {}) {
   if (!Array.isArray(list)) return [];
   const rows = list
     .filter((item) => item && typeof item.sessionId === 'string' && item.sessionId)
+    // 当前会话就在卡片上显示着，不进列表（2026-12-02 本人定：看得到的会话不列，避免自己那条显示「已完成」）。
+    .filter((item) => !(excludeCurrent && currentId && item.sessionId === currentId))
     .map((item) => ({
       sessionId: item.sessionId,
       title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : null,

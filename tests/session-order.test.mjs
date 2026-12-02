@@ -37,3 +37,12 @@ test('sessionRows：没标题时按 id 兜底，不抛错', () => {
   assert.equal(rows.length, 2);
   assert.equal(rows[0].sessionId, 'a-session');
 });
+
+test('sessionRows：excludeCurrent 时当前会话被排掉（本窗口正在看的不列为待看）', () => {
+  const list = [
+    { sessionId: 'a', title: '线性代数' },
+    { sessionId: 'b', title: '大学物理预习报告' },
+  ];
+  assert.deepEqual(sessionRows({ list, currentId: 'a', excludeCurrent: true }).map((r) => r.sessionId), ['b']);
+  assert.equal(sessionRows({ list, currentId: 'a' }).length, 2, '默认不排，别的调用方还能拿到当前行');
+});

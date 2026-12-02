@@ -280,6 +280,20 @@ test('会话列表：不列当前会话本身', async () => {
   onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'read' } });
   onEvent({ sessionId: 'B', now: Date.now() }, { type: 'turn/end' });
   const snap = snapshot(routes, '?sessionId=A');
-  assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'A'), '宿主不只挑需要看一眼的；谁是自己由客户端过滤');
+  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'A'), '本窗口正在看的会话不进列表（宿主直接排掉）');
   assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'B'));
+});
+
+test('会话列表：轮询当次即把「正在看的会话」标已读（完成后不挂成未读）', async () => {
+  const { ctx, handlers, routes } = makeCtx();
+  apply(ctx, {});
+  await tick();
+  const onEvent = handlers.get('session/event');
+  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
+  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'turn/end' });
+  // 不带 sessionId 时宿主按 lastActive 解析成 A，也应视为「已看」
+  const snap = snapshot(routes, '?wait=0');
+  assert.equal(snap.sessionId, 'A', '不带 sessionId 时解析到 lastActive');
+  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'A'), '看完即不再作为未读完成列出');
+  assert.equal(snap.view.phase, 'done', '主卡片仍按完成态显示（8 秒后由 statusView 回落待命）');
 });
