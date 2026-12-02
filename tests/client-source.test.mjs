@@ -87,9 +87,10 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
   assert.match(source, /keys:/, '报出 store 键名，便于判断该取哪个字段');
 });
 
-test('client.cjs：完成音用 doneAt 时间戳判定', () => {
-  assert.match(source, /prevDoneAt/, '要记住上一次的完成时间');
-  assert.match(source, /doneAt > prevDone/, '时间戳变新才响，避免被后续事件覆盖而漏报');
+test('client.cjs：完成音按会话记录 doneAt', () => {
+  assert.match(source, /prevDoneAt/, '要记住每个会话的完成时间');
+  assert.match(source, /new Map\(\)/, '用 Map 按会话分别记，避免跟随切换误判');
+  assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
 test('client.cjs：响铃带音频时钟探针与实例 id', () => {

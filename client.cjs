@@ -263,6 +263,7 @@ window.__ModuleLoader__.load({
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
       const [sessionsDetail, setSessionsDetail] = useState([]);
+      const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
       const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : null;
       const sessionStore = typeof useSessions === 'function' ? useSessions((s) => s) : null;
@@ -271,7 +272,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
-      const prevDoneAt = useRef(null);
+      const prevDoneAt = useRef(new Map());
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
 
@@ -315,6 +316,7 @@ window.__ModuleLoader__.load({
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
               const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
               setSessionsDetail(activeId ? rowList.filter((r) => r && r.sessionId !== activeId) : rowList);
+              setDoneList(Array.isArray(resp.doneList) ? resp.doneList : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
                 prefsSeeded.current = true;
@@ -350,10 +352,17 @@ window.__ModuleLoader__.load({
         prevApproval.current = approval;
         prevDoneAt.current = doneAt;
         if (!prefs.soundEnabled) return;
-        // 首帧只记基线，不补响上一轮的完成。
-        if (prevDone !== null && doneAt > prevDone) {
-          playChime('done');
-          return;
+        // 按会话记录完成时间：谁新完成就为谁响一次，避免卡片跟随的会话切换造成误判。
+        const seenDone = prevDoneAt.current;
+        if (seenDone instanceof Map) {
+          for (const item of doneList) {
+            const prev = seenDone.get(item.sessionId);
+            seenDone.set(item.sessionId, item.doneAt);
+            if (prev !== undefined && item.doneAt > prev) {
+              playChime('done');
+              return;
+            }
+          }
         }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
         if (approval > prevAppr) {

@@ -262,6 +262,7 @@ export function apply(ctx, rawConfig) {
       others,
       othersSummary: othersSummary(others),
       othersList: othersList(others),
+      doneList: [...states.entries()].filter(([, st]) => st && st.doneAt > 0).slice(0, 20).map(([key, st]) => ({ sessionId: key, doneAt: st.doneAt })),
       sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
         const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
         const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
