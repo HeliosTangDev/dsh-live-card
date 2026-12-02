@@ -257,3 +257,17 @@ test('usage-refresh：60 秒内重复 done 不再强制刷新', async () => {
   await tick();
   assert.equal(counters.refreshBalance, once, '节流窗口内不重复强制刷新');
 });
+
+test('会话列表：看过的完成会话从列表消失', async () => {
+  const { ctx, handlers, routes } = makeCtx();
+  apply(ctx, {});
+  await tick();
+  const onEvent = handlers.get('session/event');
+  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
+  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'turn/end' });
+  const before = snapshot(routes, '?sessionId=A');
+  assert.ok(before.sessionsDetail.some((r) => r.sessionId === 'B' && r.phase === 'done'));
+  await snapshotAsync(routes, '?wait=0&seen=B');
+  const after = snapshot(routes, '?sessionId=A');
+  assert.ok(!after.sessionsDetail.some((r) => r.sessionId === 'B'), '看过后不再出现在列表');
+});

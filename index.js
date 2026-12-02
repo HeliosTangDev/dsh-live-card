@@ -238,10 +238,10 @@ export function apply(ctx, rawConfig) {
     if (typeof disposeUsage === 'function') disposers.push(disposeUsage);
   }
 
-  const buildSnapshot = (sessionId) => {
+  const buildSnapshot = (sessionId, markViewed = true) => {
     const now = Date.now();
     const sid = sessionId || lastActiveSessionId;
-    if (sid) viewedAt.set(sid, now);
+    if (sid && markViewed) viewedAt.set(sid, now);
     const state = sid ? states.get(sid) : undefined;
     const others = [];
     for (const [key, st] of states) {
@@ -261,7 +261,13 @@ export function apply(ctx, rawConfig) {
       others,
       othersSummary: othersSummary(others),
       othersList: othersList(others),
-      sessionsDetail: sessionRows({ list: [...states.entries()].map(([key, st]) => ({ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt })), currentId: sid }),
+      sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
+        const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
+        const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
+        // 只列「需要看一眼」的会话：当前、运行中、待审、或未读完成；看过就消失。
+        const keep = key === sid || running || st.phase === 'waiting_approval' || unseenDone;
+        return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt }] : [];
+      }), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, sessions: [...states.keys()] },
       rev: revision,
       serverNow: now,
@@ -279,10 +285,11 @@ export function apply(ctx, rawConfig) {
       let sessionId;
       let wait = 0;
       let waitRev = null;
+      let seenId = null;
       try {
         const u = new URL(req.url, 'http://127.0.0.1');
         sessionId = u.searchParams.get('sessionId') || undefined;
-        const seenId = u.searchParams.get('seen');
+        seenId = u.searchParams.get('seen');
         if (seenId) {
           viewedAt.set(seenId, Date.now());
           revision += 1;
@@ -302,7 +309,7 @@ export function apply(ctx, rawConfig) {
           settled = true;
           if (timer) clearTimeout(timer);
           waiters.delete(wake);
-          sendJson(res, buildSnapshot(sessionId));
+          sendJson(res, buildSnapshot(sessionId, !(seenId && !sessionId)));
         };
         const wake = () => finish();
         timer = setTimeout(finish, wait);
@@ -310,7 +317,7 @@ export function apply(ctx, rawConfig) {
         waiters.add(wake);
         return;
       }
-      sendJson(res, buildSnapshot(sessionId));
+      sendJson(res, buildSnapshot(sessionId, !(seenId && !sessionId)));
     };
     let dispose;
     try {

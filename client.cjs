@@ -266,6 +266,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         reportClient({
           event: 'active',
+          propKeys: Object.keys(props || {}).slice(0, 16),
           activeId: activeId || null,
           current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,
           keys: sessionStore ? Object.keys(sessionStore).slice(0, 12) : [],
