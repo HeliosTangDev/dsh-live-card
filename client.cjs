@@ -240,6 +240,18 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // 渲染兜底：组件内任何异常都上报而不是整块浮层消失。
+    class CardBoundary extends React.Component {
+      constructor(p) { super(p); this.state = { failed: false, message: '' }; }
+      static getDerivedStateFromError(error) { return { failed: true, message: String(error && error.message ? error.message : error) }; }
+      componentDidCatch(error) {
+        try { reportClient({ event: 'render-error', error: String(error && error.message ? error.message : error) }); } catch {}
+      }
+      render() {
+        if (!this.state.failed) return this.props.children;
+        return h('div', { style: { position: 'fixed', right: 18, bottom: 18, zIndex: 90, padding: '6px 10px', borderRadius: 10, background: 'rgba(127,29,29,0.92)', color: '#fee2e2', fontSize: 12, fontFamily: 'system-ui, sans-serif' } }, '状态卡片渲染出错：' + this.state.message);
+      }
+    }
     function LiveCardOverlay(props) {
       const { useSessions, useSessionStatus, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
@@ -251,7 +263,12 @@ window.__ModuleLoader__.load({
           return model && typeof model.getSnapshot === 'function' ? model.getSnapshot() : null;
         } catch { return null; }
       })();
-      const sessionStatus = typeof useSessionStatus === 'function' ? useSessionStatus() : null;
+      let sessionStatus = null;
+      try {
+        if (typeof useSessionStatus === 'function') sessionStatus = useSessionStatus() || null;
+      } catch (error) {
+        sessionStatus = null;
+      }
       const statusId = sessionStatus
         ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
         : null;
@@ -625,7 +642,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
-      const mount = () => ctx.slots.register({ name: 'shell.overlay', id: 'live-card' }, (props) => h(LiveCardOverlay, { ...props, dshCtx: ctx }));
+      const mount = () => ctx.slots.register({ name: 'shell.overlay', id: 'live-card' }, (props) => h(CardBoundary, null, h(LiveCardOverlay, { ...props, dshCtx: ctx })));
       if (typeof ctx.slots?.inject === 'function') {
         ctx.slots.inject('shell.overlay', mount);
       } else {
