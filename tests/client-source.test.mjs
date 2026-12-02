@@ -148,3 +148,7 @@ test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
   assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');
 });
+test('client.cjs：完成音依赖 doneList 变化', () => {
+  assert.match(source, /doneKey/, '要用 doneList 生成签名');
+  assert.match(source, /doneKey, prefs\.soundEnabled/, 'effect 依赖必须包含它，否则列表更新不会重跑');
+});

@@ -286,6 +286,7 @@ window.__ModuleLoader__.load({
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
       const prevDoneAt = useRef(new Map());
+      const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
 
@@ -389,7 +390,7 @@ window.__ModuleLoader__.load({
           playChime(isApproval ? 'waiting_approval' : 'error');
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, view?.doneAt, summary?.approval, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, summary?.approval, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。
