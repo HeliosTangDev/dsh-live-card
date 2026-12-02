@@ -270,7 +270,6 @@ window.__ModuleLoader__.load({
         ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
         : null;
       // 不再调用 props.useSessions：它在 store 未就绪时会 null.getSnapshot 抛错（实测导致整块浮层消失）。
-      const activeId = hookCurrent || statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
@@ -281,6 +280,7 @@ window.__ModuleLoader__.load({
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
       const hookCurrent = (sessionStoreHook && (sessionStoreHook.current || sessionStoreHook.currentSessionId)) || null;
+      const activeId = hookCurrent || statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const sessionStore = storeSnap || null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
