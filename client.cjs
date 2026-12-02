@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
       soundOnly: true,
       notify: 'never',
       soundOnError: false,
+      listWidth: 240,
     };
 
     function formatDuration(ms) {
@@ -504,6 +505,11 @@ window.__ModuleLoader__.load({
                     h('button', { key: k, type: 'button', onClick: () => setPref({ shape: k }), style: pill(prefs.shape === k) }, k === 'rounded' ? '圆角卡' : k === 'pill' ? '胶囊' : '方角'),
                   ),
                 ),
+                h(SettingsRow, { label: '列表宽度' },
+                  [200, 240, 320].map((w) =>
+                    h('button', { key: w, type: 'button', onClick: () => setPref({ listWidth: w }), style: pill(prefs.listWidth === w) }, String(w)),
+                  ),
+                ),
                 h(SettingsRow, { label: '提示音' },
                   h('button', { type: 'button', onClick: () => setPref({ soundEnabled: !prefs.soundEnabled }), style: pill(prefs.soundEnabled) }, prefs.soundEnabled ? '开' : '关'),
                 ),
@@ -539,8 +545,8 @@ window.__ModuleLoader__.load({
                 'div',
                 {
                   style: {
-                    width: 300,
-                    maxHeight: 240,
+                    width: prefs.listWidth,
+                    maxHeight: 220,
                     overflowY: 'auto',
                     background: 'rgba(15,23,42,0.96)',
                     border: '1px solid rgba(148,163,184,0.28)',

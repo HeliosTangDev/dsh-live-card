@@ -125,3 +125,8 @@ test('client.cjs：切换走 slot props 的 uiWorkspace，并标记已读', () =
   assert.match(source, /useState\(true\)/, '列表默认展开');
   assert.match(source, /event: 'switch'/, '切换结果要自报，便于定位');
 });
+test('client.cjs：会话列表宽度可调', () => {
+  assert.match(source, /listWidth: 240/, '宽度要有默认值');
+  assert.match(source, /width: prefs\.listWidth/, '面板宽度取偏好而不是写死');
+  assert.match(source, /label: '列表宽度'/, '设置面板能调');
+});
