@@ -270,7 +270,7 @@ window.__ModuleLoader__.load({
         ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
         : null;
       // 不再调用 props.useSessions：它在 store 未就绪时会 null.getSnapshot 抛错（实测导致整块浮层消失）。
-      const activeId = statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
+      const activeId = hookCurrent || statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
@@ -278,7 +278,9 @@ window.__ModuleLoader__.load({
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
       // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
-      const sessionsById = typeof useSessions === 'function' ? useSessions((s) => (s && s.byId) || null) : (storeSnap && storeSnap.byId ? storeSnap.byId : null);
+      const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
+      const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
+      const hookCurrent = (sessionStoreHook && (sessionStoreHook.current || sessionStoreHook.currentSessionId)) || null;
       const sessionStore = storeSnap || null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
@@ -295,6 +297,8 @@ window.__ModuleLoader__.load({
           event: 'active',
           propKeys: Object.keys(props || {}).slice(0, 16),
           statusKeys: null,
+          storeKeys: sessionStoreHook ? Object.keys(sessionStoreHook).slice(0, 12) : null,
+          hookCurrent: hookCurrent,
           location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
           phaseSample: storeSnap && storeSnap.phase ? JSON.stringify(storeSnap.phase).slice(0, 240) : null,
           byIdSample: (() => { try { const b = storeSnap && storeSnap.byId; const k = b && Object.keys(b)[0]; return k ? { key: k, value: JSON.stringify(b[k]).slice(0, 240) } : null; } catch { return null; } })(),
@@ -633,7 +637,7 @@ window.__ModuleLoader__.load({
                         textAlign: 'left',
                       },
                     },
-                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (item.isCurrent ? '▸ ' : '') + titleOf(item.sessionId)),
+                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (activeId && item.sessionId === activeId ? '▸ ' : '') + titleOf(item.sessionId)),
                     h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
                       h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),

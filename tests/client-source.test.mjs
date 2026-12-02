@@ -9,9 +9,9 @@ const source = readFileSync(join(here, '..', 'client.cjs'), 'utf8');
 
 // 多窗口修复的回归断言：当前会话 id 必须通过 `s.current`（列表模型快照里的当前会话键）取，
 // 只读整棵 store 会拿不到 id，卡片会退回「最后有事件的那个会话」。
-test('client.cjs：当前会话 id 不走 useSessions（会 null.getSnapshot 崩）', () => {
-  assert.match(source, /ctx\.sessions|dshCtx\.sessions/, '从受保护的 store 快照取');
-  assert.match(source, /useSessions\(\(s\) => \(s && s\.byId\)/, '标题必须走 useSessions 的 byId（0.5.2 删掉后标题退化）');
+test('client.cjs：会话 store 数据取自 useSessions 的整份快照', () => {
+  assert.match(source, /useSessions\(\(s\) => s\)/, '整份快照里找 current 与 byId');
+  assert.match(source, /sessionsById = \(sessionStoreHook && sessionStoreHook\.byId\)/, '标题来自整份快照的 byId');
 });
 
 test('client.cjs：切会话走 uiWorkspace.openSession', () => {
@@ -67,7 +67,7 @@ test('client.cjs：会话列表行不显示工具名', () => {
 test('client.cjs：会话列表逐条渲染并可点击', () => {
   assert.match(source, /sessionsDetail/, '列表数据来自宿主下发的会话明细');
   assert.match(source, /会话列表（点行切换）/, '面板是逐条列表而不是笼统汇总');
-  assert.match(source, /isCurrent/, '标出当前会话');
+  assert.match(source, /activeId && item\.sessionId === activeId/, '标出当前会话');
   assert.match(source, /item\.phaseLabel/, '每行显示自己的状态');
 });
 
@@ -151,4 +151,8 @@ test('client.cjs：会话标题字段兼容多种命名', () => {
 test('client.cjs：完成音依赖 doneList 变化', () => {
   assert.match(source, /doneKey/, '要用 doneList 生成签名');
   assert.match(source, /doneKey, prefs\.soundEnabled/, 'effect 依赖必须包含它，否则列表更新不会重跑');
+});
+test('client.cjs：箭头只指向客户端确认的当前会话', () => {
+  assert.match(source, /activeId && item\.sessionId === activeId/, '不再用宿主的 isCurrent（那是最后活跃）');
+  assert.match(source, /storeKeys/, '上报 store 键名便于找 current');
 });
