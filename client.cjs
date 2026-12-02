@@ -253,7 +253,7 @@ window.__ModuleLoader__.load({
       }
     }
     function LiveCardOverlay(props) {
-      const { useSessionStatus, dshCtx } = props;
+      const { dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
@@ -263,12 +263,9 @@ window.__ModuleLoader__.load({
           return model && typeof model.getSnapshot === 'function' ? model.getSnapshot() : null;
         } catch { return null; }
       })();
-      let sessionStatus = null;
-      try {
-        if (typeof useSessionStatus === 'function') sessionStatus = useSessionStatus() || null;
-      } catch (error) {
-        sessionStatus = null;
-      }
+      // 任何可能抛异常的 hook 都别调：抛一次就会打断 hook 链，React 直接 #311。
+      const sessionStatus = null;
+
       const statusId = sessionStatus
         ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
         : null;
@@ -295,7 +292,9 @@ window.__ModuleLoader__.load({
         reportClient({
           event: 'active',
           propKeys: Object.keys(props || {}).slice(0, 16),
-          statusKeys: sessionStatus ? Object.keys(sessionStatus).slice(0, 12) : null,
+          statusKeys: null,
+          location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
+          phaseSample: storeSnap && storeSnap.phase ? JSON.stringify(storeSnap.phase).slice(0, 240) : null,
           statusId: statusId || null,
           activeId: activeId || null,
           current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,

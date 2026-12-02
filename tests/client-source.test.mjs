@@ -140,7 +140,7 @@ test('client.cjs：界面控制器与当前会话取自插件 ctx', () => {
   assert.match(source, /ctx\.uiWorkspace/, '切换器在插件 ctx 上（shell.overlay 的 props 是空对象）');
   assert.match(source, /sessions\.list/, '当前会话 id 从 ctx.sessions.list 快照取');
 });
-test('client.cjs：当前会话优先取 useSessionStatus', () => {
-  assert.match(source, /useSessionStatus/, 'props 里有该 hook');
-  assert.match(source, /statusId \|\| \(storeSnap/, '当前会话 id 优先用会话状态里的 id');
+test('client.cjs：不调用会抛异常的 hook', () => {
+  assert.doesNotMatch(source, /useSessionStatus\(\)/, '抛一次就会触发 React #311');
+  assert.match(source, /phaseSample/, '把 store 的 phase 结构报出来便于定位');
 });
