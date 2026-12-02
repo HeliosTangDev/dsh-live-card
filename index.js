@@ -1,5 +1,8 @@
 // dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
 // 不挂任何 waterfall 钩子（tools/pre-execute 等一律不碰），不影响工具执行。
+import { readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows } from './tracker.js';
 
 export const name = 'live-card';
@@ -239,6 +242,28 @@ export function apply(ctx, rawConfig) {
     if (typeof disposeUsage === 'function') disposers.push(disposeUsage);
   }
 
+  // 会话标题：DSH 把标题存在 session_projcache 里，文件名是去掉 session- 前缀的会话 id。
+  const titleCache = new Map();
+  const titleFile = (sessionId) => {
+    const id = String(sessionId || '').replace(/^session-/, '');
+    return id ? { id, file: path.join(homedir(), '.dsh', 'storages', 'session_projcache', 'sessions', id + '.json') } : null;
+  };
+  const readSessionTitle = (sessionId) => {
+    const hit = titleFile(sessionId);
+    if (!hit) return null;
+    try {
+      const st = statSync(hit.file);
+      const cached = titleCache.get(hit.id);
+      if (cached && cached.mtime === st.mtimeMs) return cached.title;
+      const parsed = JSON.parse(readFileSync(hit.file, 'utf8'));
+      const raw = parsed && parsed.record && parsed.record.rows && parsed.record.rows.title && parsed.record.rows.title.val;
+      const title = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+      titleCache.set(hit.id, { mtime: st.mtimeMs, title });
+      return title;
+    } catch {
+      return null;
+    }
+  };
   const buildSnapshot = (sessionId, markViewed = true) => {
     const now = Date.now();
     const sid = sessionId || lastActiveSessionId;
@@ -269,7 +294,7 @@ export function apply(ctx, rawConfig) {
         // 只列「需要看一眼」的会话：当前、运行中、待审、或未读完成；看过就消失。
         // 当前会话本身就在卡片上，列表只列别的会话里需要看一眼的。
         const keep = running || st.phase === 'waiting_approval' || unseenDone;
-        return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt }] : [];
+        return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }] : [];
       }), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
       rev: revision,

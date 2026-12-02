@@ -398,10 +398,13 @@ window.__ModuleLoader__.load({
       const shape = SHAPE_STYLE[prefs.shape] || SHAPE_STYLE.rounded;
       const hidden = v.minimized && !open;
       // 会话标题取列表模型的 displayTitle，取不到就退化成 id 末 6 位。
+      const hostTitle = {};
+      for (const row of sessionsDetail) if (row && row.sessionId && row.title) hostTitle[row.sessionId] = row.title;
+      const item0 = (sid) => hostTitle[sid];
       const titleOf = (sid) => {
         const rec = sessionsById && sessionsById[sid];
         const deep = rec && rec.record && rec.record.rows && rec.record.rows.title;
-        const t = (rec && (rec.displayTitle || rec.title || rec.name || rec.label || rec.summary)) || (deep && deep.val);
+        const t = item0(sid) || (rec && (rec.displayTitle || rec.title || rec.name || rec.label || rec.summary)) || (deep && deep.val);
         if (typeof t === 'string' && t.trim()) return t.trim();
         return '…' + String(sid).slice(-6);
       };
