@@ -241,7 +241,7 @@ window.__ModuleLoader__.load({
     }
 
     function LiveCardOverlay(props) {
-      const { useSessions, dshCtx } = props;
+      const { useSessions, useSessionStatus, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
@@ -251,10 +251,14 @@ window.__ModuleLoader__.load({
           return model && typeof model.getSnapshot === 'function' ? model.getSnapshot() : null;
         } catch { return null; }
       })();
+      const sessionStatus = typeof useSessionStatus === 'function' ? useSessionStatus() : null;
+      const statusId = sessionStatus
+        ? (sessionStatus.sessionId || sessionStatus.id || (sessionStatus.session && sessionStatus.session.id) || (sessionStatus.header && sessionStatus.header.id) || null)
+        : null;
       const hookId = typeof useSessions === 'function'
         ? useSessions((s) => (s && (s.current ?? s.currentSessionId ?? s.activeSessionId ?? s.selectedSessionId)) ?? null)
         : null;
-      const activeId = hookId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
+      const activeId = statusId || hookId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
@@ -275,6 +279,8 @@ window.__ModuleLoader__.load({
         reportClient({
           event: 'active',
           propKeys: Object.keys(props || {}).slice(0, 16),
+          statusKeys: sessionStatus ? Object.keys(sessionStatus).slice(0, 12) : null,
+          statusId: statusId || null,
           activeId: activeId || null,
           current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,
           keys: sessionStore ? Object.keys(sessionStore).slice(0, 12) : [],
