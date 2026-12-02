@@ -344,13 +344,10 @@ window.__ModuleLoader__.load({
         const phase = view?.phase;
         const approval = summary?.approval ?? 0;
         // 完成用时间戳判定：done 可能在两次轮询之间被下一条事件覆盖，只看 phase 会漏掉。
-        const doneAt = view?.doneAt || 0;
         const was = prevPhase.current;
         const prevAppr = prevApproval.current;
-        const prevDone = prevDoneAt.current;
         prevPhase.current = phase;
         prevApproval.current = approval;
-        prevDoneAt.current = doneAt;
         if (!prefs.soundEnabled) return;
         // 按会话记录完成时间：谁新完成就为谁响一次，避免卡片跟随的会话切换造成误判。
         const seenDone = prevDoneAt.current;
