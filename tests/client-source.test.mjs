@@ -135,3 +135,7 @@ test('client.cjs：列表宽度可直接输入数值', () => {
   assert.match(source, /Math\.max\(160/, '下限夹取');
   assert.match(source, /Math\.min\(520/, '上限夹取');
 });
+test('client.cjs：界面控制器与当前会话取自插件 ctx', () => {
+  assert.match(source, /ctx\.uiWorkspace/, '切换器在插件 ctx 上（shell.overlay 的 props 是空对象）');
+  assert.match(source, /sessions\.list/, '当前会话 id 从 ctx.sessions.list 快照取');
+});

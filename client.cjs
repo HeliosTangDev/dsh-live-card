@@ -244,10 +244,17 @@ window.__ModuleLoader__.load({
       const { useSessions, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
-      const activeId =
-        (typeof useSessions === 'function'
-          ? useSessions((s) => (s && (s.current ?? s.currentSessionId ?? s.activeSessionId ?? s.selectedSessionId)) ?? null)
-          : null) ?? null;
+      // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
+      const storeSnap = (() => {
+        try {
+          const model = dshCtx && dshCtx.sessions && dshCtx.sessions.list;
+          return model && typeof model.getSnapshot === 'function' ? model.getSnapshot() : null;
+        } catch { return null; }
+      })();
+      const hookId = typeof useSessions === 'function'
+        ? useSessions((s) => (s && (s.current ?? s.currentSessionId ?? s.activeSessionId ?? s.selectedSessionId)) ?? null)
+        : null;
+      const activeId = hookId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const [view, setView] = useState(null);
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
@@ -397,8 +404,8 @@ window.__ModuleLoader__.load({
 
       const switchTo = (sid) => {
         const tries = [
-          ['props.uiWorkspace', props && props.uiWorkspace],
           ['ctx.uiWorkspace', dshCtx && dshCtx.uiWorkspace],
+          ['props.uiWorkspace', props && props.uiWorkspace],
         ];
         for (const [label, uw] of tries) {
           try {
