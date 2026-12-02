@@ -370,10 +370,8 @@ window.__ModuleLoader__.load({
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
               const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
-              // 宿主已在 sessionsDetail 里排掉了当前会话；这里再按响应里回显的 sessionId 兜一道，
-              // 免得老宿主版本或竞态把「自己」塞进列表（本窗口正在看的会话不该显示成待看）。
-              const selfId = resp.sessionId || activeId || null;
-              setSessionsDetail(selfId ? rowList.filter((r) => r && r.sessionId !== selfId) : rowList);
+              // 当前会话保留在列表里（2026-12-02 选 A），靠行首 ▸ 标出来；「完成」是否算未读由宿主按已读时间判。
+              setSessionsDetail(rowList);
               setDoneList(Array.isArray(resp.doneList) ? resp.doneList : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {

@@ -271,7 +271,7 @@ test('会话列表：看过的完成会话从列表消失', async () => {
   const after = snapshot(routes, '?sessionId=A');
   assert.ok(!after.sessionsDetail.some((r) => r.sessionId === 'B'), '看过后不再出现在列表');
 });
-test('会话列表：不列当前会话本身', async () => {
+test('会话列表：当前会话留在列表里并带 isCurrent（客户端据此标 ▸）', async () => {
   const { ctx, handlers, routes } = makeCtx();
   apply(ctx, {});
   await tick();
@@ -280,7 +280,10 @@ test('会话列表：不列当前会话本身', async () => {
   onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'read' } });
   onEvent({ sessionId: 'B', now: Date.now() }, { type: 'turn/end' });
   const snap = snapshot(routes, '?sessionId=A');
-  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'A'), '本窗口正在看的会话不进列表（宿主直接排掉）');
+  // 2026-12-02 选 A：当前会话留在列表里，靠 isCurrent 让客户端标 ▸
+  const self = snap.sessionsDetail.find((r) => r.sessionId === 'A');
+  assert.ok(self, '当前会话仍在列表里（要能一眼认出自己）');
+  assert.equal(self.isCurrent, true, '当前会话必须带 isCurrent');
   assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'B'));
 });
 

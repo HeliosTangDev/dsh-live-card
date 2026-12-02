@@ -149,9 +149,9 @@ test('client.cjs：外层组件不直接调会抛异常的 hook', () => {
   assert.match(source, /phaseSample/, '把 store 的 phase 结构报出来便于定位');
 });
 
-test('client.cjs：当前会话不进列表（宿主已排掉，客户端再兜一道）', () => {
-  assert.match(source, /r\.sessionId !== selfId/, '本窗口正在看的会话不该出现在待看列表里');
-  assert.match(source, /const selfId = resp\.sessionId \|\| activeId \|\| null/, '用响应回显的当前会话 id 兜底');
+test('client.cjs：当前会话留在列表里，用 ▸ 标出来', () => {
+  assert.doesNotMatch(source, /rowList\.filter\(/, '客户端不再过滤列表行，当前会话要被标出来而不是藏起来');
+  assert.match(source, /item\.isCurrent \|\| \(activeId && item\.sessionId === activeId\)/, '当前会话那一行用 ▸ 标出');
 });
 
 test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () => {
