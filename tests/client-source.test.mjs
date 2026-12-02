@@ -158,6 +158,10 @@ test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () =>
   assert.match(source, /probeId/, '探针结果要接进 activeId 链');
   assert.match(source, /activeId = hookCurrent \|\| statusId \|\| probeId/, '兜底顺序：hook → 探针 → store');
 });
+
+test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {
+  assert.match(source, /item\.title \|\| titleOf\(item\.sessionId\)/, '显示名必须和宿主排序用的标题同源');
+});
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
   assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');

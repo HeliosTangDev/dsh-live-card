@@ -287,13 +287,13 @@ export function usageLine(usage, now) {
   return { balance, peak };
 }
 
-// 会话列表：当前会话排最前，其余按 待审 > 完成 > 运行中 > 待命，同类按更新时间倒序。
+// 会话列表：行序固定按标题拼音（2026-12-02 本人定：多会话只按名称排，当前会话靠客户端 ▸ 标，不顶到最前）。
+// 状态只做行内标签，不参与排序——否则一个会话从待命变待审，整列表就跳一下。
+// 标题取不到时按会话 id 兜底；中英混排按 ICU 默认（汉字在前、拉丁在后）。
 const SESSION_PHASE_LABEL = { idle: '待命', thinking: '思考中', running_tool: '执行工具', streaming: '输出中', waiting_approval: '待审批', done: '已完成', error: '异常' };
-function sessionPhaseRank(phase) {
-  if (phase === 'waiting_approval') return 1;
-  if (phase === 'done') return 2;
-  if (phase === 'thinking' || phase === 'running_tool' || phase === 'streaming') return 3;
-  return 4;
+const SESSION_TITLE_COLLATOR = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
+function sessionSortKey(row) {
+  return (row && (row.title || row.sessionId)) || '';
 }
 
 export function sessionRows({ list, currentId } = {}) {
@@ -302,19 +302,14 @@ export function sessionRows({ list, currentId } = {}) {
     .filter((item) => item && typeof item.sessionId === 'string' && item.sessionId)
     .map((item) => ({
       sessionId: item.sessionId,
+      title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : null,
       phase: typeof item.phase === 'string' ? item.phase : 'idle',
       phaseLabel: SESSION_PHASE_LABEL[item.phase] || '待命',
       toolName: typeof item.toolName === 'string' ? item.toolName : null,
       updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
       isCurrent: item.sessionId === currentId,
     }));
-  return rows.sort((a, b) => {
-    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-    const ra = sessionPhaseRank(a.phase);
-    const rb = sessionPhaseRank(b.phase);
-    if (ra !== rb) return ra - rb;
-    return b.updatedAt - a.updatedAt;
-  });
+  return rows.sort((a, b) => SESSION_TITLE_COLLATOR.compare(sessionSortKey(a), sessionSortKey(b)));
 }
 
 // 其他会话逐条列出：待审最先，其次未读完成，最后运行中；同类按更新时间倒序。
