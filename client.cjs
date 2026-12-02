@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
     };
     // 其他会话列表里的状态标签与颜色（排序由宿主 tracker.othersList 负责）。
     const OTHERS_LABEL = { waiting_approval: '待审', done: '完成', thinking: '思考中', running_tool: '执行工具', streaming: '输出中' };
+    // 列表行序：标题拼音（与宿主 sessionRows 同口径）。会话库里没标题的按 id 兜底。
+    const TITLE_COLLATOR = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
     const OTHERS_COLOR = { waiting_approval: '#fb923c', done: '#22c55e', thinking: '#38bdf8', running_tool: '#38bdf8', streaming: '#38bdf8' };
 
     const SIZE_STYLE = {
@@ -460,6 +462,33 @@ window.__ModuleLoader__.load({
         if (typeof t === 'string' && t.trim()) return t.trim();
         return '…' + String(sid).slice(-6);
       };
+      // 列表行 = 会话库里的全部会话（byId）∪ 宿主跟踪到的会话；宿主状态只用来覆盖 phase。
+      // 2026-12-02 真机教训：宿主只在"发过事件"时跟踪会话，冷启动后列表里只剩自己，点了当然没反应。
+      const listRows = (() => {
+        const byId = sessionsById && typeof sessionsById === 'object' ? sessionsById : null;
+        const detail = new Map();
+        for (const row of sessionsDetail) if (row && row.sessionId) detail.set(row.sessionId, row);
+        const rows = [];
+        const used = new Set();
+        if (byId) {
+          for (const id of Object.keys(byId)) {
+            const rec = byId[id] || {};
+            if (rec.blank === true || rec.origin === 'subagent') continue;
+            const d = detail.get(id) || null;
+            used.add(id);
+            rows.push({
+              sessionId: id,
+              title: (d && d.title) || rec.displayTitle || rec.title || null,
+              phase: d ? d.phase : 'idle',
+              phaseLabel: d ? d.phaseLabel : '待命',
+              isCurrent: d ? Boolean(d.isCurrent) : id === selfSessionId,
+            });
+          }
+        }
+        for (const row of sessionsDetail) if (row && row.sessionId && !used.has(row.sessionId)) rows.push(row);
+        rows.sort((a, b) => TITLE_COLLATOR.compare(a.title || a.sessionId, b.title || b.sessionId));
+        return rows;
+      })();
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
       const line = usage && usage.line ? usage.line : null;
       const balanceText = line && line.balance ? line.balance.text : '';
@@ -634,19 +663,19 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          (summary && summary.total) || sessionsDetail.length > 0
+          (summary && summary.total) || listRows.length > 0
             ? h('button', {
                 type: 'button',
                 onClick: () => setListOpen((prev) => !prev),
-                title: '展开其他会话列表（数字＝该状态的会话个数），点行切过去',
+                title: '展开会话列表（数字＝该状态的会话个数），点行切过去',
                 style: { ...pill(listOpen), fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 },
               },
               summary && summary.running ? h('span', { style: { color: '#38bdf8' } }, '● 运行中 ' + summary.running) : null,
               summary && summary.approval ? h('span', { style: { color: '#fb923c' } }, '⚠ 待审 ' + summary.approval) : null,
               summary && summary.done ? h('span', { style: { color: '#22c55e' } }, '✓ 完成 ' + summary.done) : null,
-              !summary || !summary.total ? h('span', { style: { color: '#cbd5e1' } }, '会话 ' + sessionsDetail.length) : null)
+              !summary || !summary.total ? h('span', { style: { color: '#cbd5e1' } }, '会话 ' + listRows.length) : null)
             : null,
-          listOpen && sessionsDetail.length
+          listOpen && listRows.length
             ? h(
                 'div',
                 {
@@ -663,7 +692,7 @@ window.__ModuleLoader__.load({
                   },
                 },
                 h('div', { style: { fontSize: 12, fontWeight: 700, margin: '2px 4px 6px' } }, '会话列表（点行切换）'),
-                sessionsDetail.map((item) =>
+                listRows.map((item) =>
                   h(
                     'button',
                     {
