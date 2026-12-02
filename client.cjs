@@ -252,6 +252,30 @@ window.__ModuleLoader__.load({
         return h('div', { style: { position: 'fixed', right: 18, bottom: 18, zIndex: 90, padding: '6px 10px', borderRadius: 10, background: 'rgba(127,29,29,0.92)', color: '#fee2e2', fontSize: 12, fontFamily: 'system-ui, sans-serif' } }, '状态卡片渲染出错：' + this.state.message);
       }
     }
+    // 静默边界：只给「探测型」子组件用。探测 hook 抛异常时整棵子树不渲染，但不影响外层 hook 链、也不显示红卡。
+    class SilentBoundary extends React.Component {
+      constructor(p) { super(p); this.state = { failed: false }; }
+      static getDerivedStateFromError() { return { failed: true }; }
+      componentDidCatch(error) {
+        try { reportClient({ event: 'probe-error', error: String(error && error.message ? error.message : error) }); } catch {}
+      }
+      render() { return this.state.failed ? null : this.props.children; }
+    }
+    // 当前会话 id 探测：useSessionStatus 只有在独立组件里调才安全（它曾在 store 未就绪时抛 null.getSnapshot，
+    // 外层直接调会把整条 hook 链打断成 React #311）。这里把返回值原样上报，字段名靠真机样本定。
+    function SessionProbe({ useSessionStatus, onId }) {
+      const st = useSessionStatus();
+      useEffect(() => {
+        try {
+          const id = st && (st.sessionId || st.id || (st.session && (st.session.id || st.session.sessionId)) || (st.header && st.header.id)) || null;
+          let sample = null;
+          try { sample = JSON.stringify(st); } catch { sample = null; }
+          reportClient({ event: 'probe:status', id: id || null, keys: st ? Object.keys(st).slice(0, 16) : null, sample: sample ? sample.slice(0, 300) : null });
+          if (id) onId(String(id));
+        } catch {}
+      }, [st, onId]);
+      return null;
+    }
     function LiveCardOverlay(props) {
       const { useSessions, dshCtx } = props;
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
@@ -280,7 +304,9 @@ window.__ModuleLoader__.load({
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
       const hookCurrent = (sessionStoreHook && (sessionStoreHook.current || sessionStoreHook.currentSessionId)) || null;
-      const activeId = hookCurrent || statusId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
+      // 探针结果兜底：hookCurrent 取不到（store 里没有 current 键）时，用独立子组件调 useSessionStatus 拿到的 id。
+      const [probeId, setProbeId] = useState(null);
+      const activeId = hookCurrent || statusId || probeId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
       const sessionStore = storeSnap || null;
       const [usage, setUsage] = useState(null);
       const [prefs, setPrefs] = useState(readPrefs);
@@ -299,9 +325,11 @@ window.__ModuleLoader__.load({
           statusKeys: null,
           storeKeys: sessionStoreHook ? Object.keys(sessionStoreHook).slice(0, 12) : null,
           hookCurrent: hookCurrent,
+          probeId: probeId || null,
           location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
-          phaseSample: storeSnap && storeSnap.phase ? JSON.stringify(storeSnap.phase).slice(0, 240) : null,
-          byIdSample: (() => { try { const b = storeSnap && storeSnap.byId; const k = b && Object.keys(b)[0]; return k ? { key: k, value: JSON.stringify(b[k]).slice(0, 240) } : null; } catch { return null; } })(),
+          // 样本一律取 hook（store 快照在真机里一直是 null），否则报上去的全是 null，没法定位。
+          phaseSample: (() => { try { const p = sessionStoreHook && sessionStoreHook.phase; return p ? JSON.stringify(p).slice(0, 300) : null; } catch { return null; } })(),
+          byIdSample: (() => { try { const b = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId); const k = b && Object.keys(b)[0]; return k ? { key: k, value: JSON.stringify(b[k]).slice(0, 300) } : null; } catch { return null; } })(),
           statusId: statusId || null,
           activeId: activeId || null,
           current: sessionStore && 'current' in sessionStore ? sessionStore.current : null,
@@ -336,7 +364,9 @@ window.__ModuleLoader__.load({
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
               const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
-              setSessionsDetail(activeId ? rowList.filter((r) => r && r.sessionId !== activeId) : rowList);
+              // 不再把当前会话从列表里删掉：删掉以后「▸」永远没有行可标（真机就是这个症状）。
+              // 当前会话行由宿主排在最前，客户端用 isCurrent / activeId 标箭头。
+              setSessionsDetail(rowList);
               setDoneList(Array.isArray(resp.doneList) ? resp.doneList : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
@@ -479,6 +509,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { [OWN_ATTR]: '1', style: { position: 'fixed', ...anchor, zIndex: 90, fontFamily: 'system-ui, sans-serif', pointerEvents: 'none' } },
+        h(SilentBoundary, null, typeof props.useSessionStatus === 'function' ? h(SessionProbe, { useSessionStatus: props.useSessionStatus, onId: setProbeId }) : null),
         h(
           'div',
           { style: { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 } },
@@ -637,7 +668,7 @@ window.__ModuleLoader__.load({
                         textAlign: 'left',
                       },
                     },
-                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (activeId && item.sessionId === activeId ? '▸ ' : '') + titleOf(item.sessionId)),
+                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (item.isCurrent || (activeId && item.sessionId === activeId) ? '▸ ' : '') + titleOf(item.sessionId)),
                     h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
                       h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),

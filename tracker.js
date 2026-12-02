@@ -140,6 +140,9 @@ export function reduce(state, event) {
   const mapped = mapEvent(e.type, e.data);
   if (!mapped) return null;
   const base = state || createState(sessionId);
+  // 完成后宿主常常紧跟一条 agent/status idle；若照单接收，done 立刻变待命，未读完成就永远进不了列表。
+  // 完成状态保留到「本人看过」（宿主按 viewedAt 过滤），新回合的 thinking/running_tool 会正常覆盖它。
+  if (mapped.phase === 'idle' && base.phase === 'done') return null;
   const next = { ...base, sessionId };
   // 宿主只订阅 session/event 等事件，收不到 turn-start；所以「从非活跃进入活跃」也算新回合起点，
   // 否则 turnStartedAt 永远为空、卡片计时器恒为 00:00。

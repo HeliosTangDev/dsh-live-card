@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_CONFIG,
   normalizeConfig,
+  createState,
   mapEvent,
   reduce,
   statusView,
@@ -17,6 +18,20 @@ import {
 } from '../tracker.js';
 
 const NOW = 1_800_000_000_000;
+
+test('reduce: idle after done must not wipe done (unseen done stays listed)', () => {
+  const done = reduce(createState('s1'), { sessionId: 's1', type: 'session/event', data: { type: 'turn/end' }, now: 1000 });
+  assert.equal(done.phase, 'done');
+  const after = reduce(done, { sessionId: 's1', type: 'agent/status', data: { status: 'idle' }, now: 2000 });
+  const phase = after ? after.phase : done.phase;
+  assert.equal(phase, 'done');
+});
+
+test('reduce: a new turn after done still goes back to running', () => {
+  const done = reduce(createState('s2'), { sessionId: 's2', type: 'session/event', data: { type: 'turn/end' }, now: 1000 });
+  const t = reduce(done, { sessionId: 's2', type: 'session/event', data: { type: 'tool-call', data: { name: 'pwsh' } }, now: 2000 });
+  assert.equal(t.phase, 'running_tool');
+});
 
 test('normalizeConfig：非法值回退，未知键忽略', () => {
   const c = normalizeConfig({ size: 'huge', shape: 'triangle', position: 'left' });

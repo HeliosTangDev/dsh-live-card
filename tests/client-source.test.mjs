@@ -140,9 +140,23 @@ test('client.cjs：界面控制器与当前会话取自插件 ctx', () => {
   assert.match(source, /ctx\.uiWorkspace/, '切换器在插件 ctx 上（shell.overlay 的 props 是空对象）');
   assert.match(source, /sessions\.list/, '当前会话 id 从 ctx.sessions.list 快照取');
 });
-test('client.cjs：不调用会抛异常的 hook', () => {
-  assert.doesNotMatch(source, /useSessionStatus\(\)/, '抛一次就会触发 React #311');
+test('client.cjs：外层组件不直接调会抛异常的 hook', () => {
+  const start = source.indexOf('function LiveCardOverlay');
+  const body = start >= 0 ? source.slice(start) : source;
+  assert.doesNotMatch(body, /useSessionStatus\(\)/, '外层直接调会打断 hook 链，React #311');
+  assert.match(source, /function SessionProbe/, '把探测放进独立子组件');
+  assert.match(source, /function SilentBoundary|class SilentBoundary/, '子组件外面要有静默错误边界，抛了也不该显示红卡');
   assert.match(source, /phaseSample/, '把 store 的 phase 结构报出来便于定位');
+});
+
+test('client.cjs：当前会话行不再被过滤掉，用 isCurrent 或 activeId 标 ▸', () => {
+  assert.doesNotMatch(source, /rowList\.filter\(\(r\) => r && r\.sessionId !== activeId\)/, '把当前会话从列表里删掉，箭头就永远不会出现');
+  assert.match(source, /item\.isCurrent \|\| \(activeId && item\.sessionId === activeId\)/, '当前会话那一行用 ▸ 标出');
+});
+
+test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () => {
+  assert.match(source, /probeId/, '探针结果要接进 activeId 链');
+  assert.match(source, /activeId = hookCurrent \|\| statusId \|\| probeId/, '兜底顺序：hook → 探针 → store');
 });
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
