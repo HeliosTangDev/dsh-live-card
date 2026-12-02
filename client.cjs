@@ -284,12 +284,17 @@ window.__ModuleLoader__.load({
     }
     function LiveCardOverlay(props) {
       const { useSessions, dshCtx } = props;
+      // Cordis 规则：没写进 inject 的服务，访问会直接抛 "cannot get property X without inject"（2026-12-02 真机踩过，
+      // 一次让卡片变红、一次让 switchTo 在数组构造时抛掉、点击全程无声）。所以统一走带兜底的入口，别裸读 ctx.xxx。
+      const ctxService = (name) => {
+        try { const v = dshCtx ? dshCtx[name] : null; return v || null; } catch { return null; }
+      };
       // store 快照是列表模型 { ids, byId } + current；当前会话要从 current 取（只读整棵 store 拿不到 id，
       // 会退回宿主「最后有事件的那个会话」，多窗口下两张卡就显示同一会话）。
       // shell.overlay 渲染时 props 是空对象，界面控制器挂在插件 ctx 上；会话 store 走 ctx.sessions.list。
       const storeSnap = (() => {
         try {
-          const model = dshCtx && dshCtx.sessions && dshCtx.sessions.list;
+          const model = ctxService('sessions') && ctxService('sessions').list;
           return model && typeof model.getSnapshot === 'function' ? model.getSnapshot() : null;
         } catch { return null; }
       })();
@@ -334,7 +339,7 @@ window.__ModuleLoader__.load({
           probeId: probeId || null,
           // 跳转能不能做，先看这层有没有 uiWorkspace（2026-12-02 真机「点行没反应」时用来一次定死是接口缺失还是调用失败）。
           ctxKeys: (() => { try { return Object.keys(dshCtx || {}).slice(0, 24); } catch { return null; } })(),
-          uiWorkspace: Boolean(dshCtx && dshCtx.uiWorkspace && typeof dshCtx.uiWorkspace.openSession === 'function'),
+          uiWorkspace: Boolean(ctxService('uiWorkspace') && typeof ctxService('uiWorkspace').openSession === 'function'),
           location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
           // 样本一律取 hook（store 快照在真机里一直是 null），否则报上去的全是 null，没法定位。
           phaseSample: (() => { try { const p = sessionStoreHook && sessionStoreHook.phase; return p ? JSON.stringify(p).slice(0, 300) : null; } catch { return null; } })(),
@@ -481,9 +486,9 @@ window.__ModuleLoader__.load({
       const switchTo = (sid) => {
         // 每次点击只报一条汇总：试了哪些路、各自结果，便于一次定位（2026-12-02「点行没反应」）。
         const tried = [];
-        const report = (extra) => reportClient({ event: 'switch', sid, tried, uiWorkspace: Boolean(dshCtx && dshCtx.uiWorkspace), propsUiWorkspace: Boolean(props && props.uiWorkspace), ...extra });
+        const report = (extra) => reportClient({ event: 'switch', sid, tried, uiWorkspace: Boolean(ctxService('uiWorkspace')), propsUiWorkspace: Boolean(props && props.uiWorkspace), ...extra });
         const tries = [
-          ['ctx.uiWorkspace', dshCtx && dshCtx.uiWorkspace],
+          ['ctx.uiWorkspace', ctxService('uiWorkspace')],
           ['props.uiWorkspace', props && props.uiWorkspace],
         ];
         for (const [label, uw] of tries) {
@@ -497,7 +502,7 @@ window.__ModuleLoader__.load({
             tried.push(label + ':' + String(error && error.message ? error.message : error));
           }
         }
-        for (const [label, ctl] of [['props.sessions', props && props.sessions], ['ctx.sessions', dshCtx && dshCtx.sessions]]) {
+        for (const [label, ctl] of [['props.sessions', props && props.sessions], ['ctx.sessions', ctxService('sessions')]]) {
           if (!ctl || typeof ctl.retain !== 'function') { tried.push(label + ':missing'); continue; }
           try {
             ctl.retain(sid, { source: 'mainView' });
@@ -701,6 +706,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots'], apply };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply };
   },
 });

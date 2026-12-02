@@ -159,9 +159,18 @@ test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () =>
   assert.match(source, /activeId = hookCurrent \|\| statusId \|\| probeId/, '兜底顺序：hook → 探针 → store');
 });
 
+test('client.cjs：要用的 ctx 服务必须写进 inject（否则访问即抛 without inject）', () => {
+  assert.match(source, /inject: \['slots', 'uiWorkspace', 'sessions'\]/, 'uiWorkspace/sessions 不声明就是不能用');
+});
+
+test('client.cjs：读 ctx 服务一律走带兜底的 helper，裸读会让整块卡片变红', () => {
+  assert.match(source, /const ctxService = \(name\)/, '统一入口');
+  assert.doesNotMatch(source, /dshCtx\s*&&\s*dshCtx\.uiWorkspace/, '不许裸读 dshCtx.uiWorkspace');
+});
+
 test('client.cjs：跳转自报要能定位（试过哪些路、ctx 上有没有 uiWorkspace）', () => {
   assert.match(source, /tried\.push\(label \+ ':missing'\)/, '缺接口也要记一笔');
-  assert.match(source, /uiWorkspace: Boolean\(dshCtx && dshCtx\.uiWorkspace\)/, '报出 ctx 上有没有工作区控制器');
+  assert.match(source, /uiWorkspace: Boolean\(ctxService\('uiWorkspace'\)\)/, '报出 ctx 上有没有工作区控制器');
   assert.match(source, /ctxKeys:/, '加载时把 ctx 的键名报出来');
 });
 
