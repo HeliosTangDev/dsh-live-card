@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          (summary && summary.total) || sessionsDetail.length > 1
+          (summary && summary.total) || sessionsDetail.length > 0
             ? h('button', {
                 type: 'button',
                 onClick: () => setListOpen((prev) => !prev),

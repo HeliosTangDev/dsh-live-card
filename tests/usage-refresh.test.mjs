@@ -271,3 +271,14 @@ test('会话列表：看过的完成会话从列表消失', async () => {
   const after = snapshot(routes, '?sessionId=A');
   assert.ok(!after.sessionsDetail.some((r) => r.sessionId === 'B'), '看过后不再出现在列表');
 });
+test('会话列表：不列当前会话本身', async () => {
+  const { ctx, handlers, routes } = makeCtx();
+  apply(ctx, {});
+  await tick();
+  const onEvent = handlers.get('session/event');
+  onEvent({ sessionId: 'A', now: Date.now() }, { type: 'turn/end' });
+  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
+  const snap = snapshot(routes, '?sessionId=A');
+  assert.ok(!snap.sessionsDetail.some((r) => r.sessionId === 'A'), '当前会话已在卡片上，列表不再列它');
+  assert.ok(snap.sessionsDetail.some((r) => r.sessionId === 'B'));
+});

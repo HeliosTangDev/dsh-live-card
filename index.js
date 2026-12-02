@@ -265,7 +265,8 @@ export function apply(ctx, rawConfig) {
         const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
         const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
         // 只列「需要看一眼」的会话：当前、运行中、待审、或未读完成；看过就消失。
-        const keep = key === sid || running || st.phase === 'waiting_approval' || unseenDone;
+        // 当前会话本身就在卡片上，列表只列别的会话里需要看一眼的。
+        const keep = key !== sid && (running || st.phase === 'waiting_approval' || unseenDone);
         return keep ? [{ sessionId: key, phase: st.phase, toolName: st.toolName, updatedAt: st.updatedAt }] : [];
       }), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, sessions: [...states.keys()] },
