@@ -174,9 +174,18 @@ test('client.cjs：跳转自报要能定位（试过哪些路、ctx 上有没有
   assert.match(source, /ctxKeys:/, '加载时把 ctx 的键名报出来');
 });
 
+test('client.cjs：点「自己那一行」是空操作（不切换、不收起面板）', () => {
+  assert.match(source, /item\.isCurrent \|\| item\.sessionId === selfSessionId/, '按 isCurrent 与宿主回显 id 双条件判自己');
+  assert.match(source, /action: 'noop'/, '自己那行只自报 noop，不调 switchTo');
+  assert.match(source, /setSelfSessionId\(resp\.sessionId\)/, '回显的当前会话 id 要存下来');
+  const onSelf = source.slice(source.indexOf("if (item.isCurrent || item.sessionId === selfSessionId)"), source.indexOf("markSeen(item.sessionId);"));
+  assert.doesNotMatch(onSelf, /switchTo\(/, 'noop 分支里不许出现 switchTo');
+});
+
 test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {
   assert.match(source, /item\.title \|\| titleOf\(item\.sessionId\)/, '显示名必须和宿主排序用的标题同源');
 });
+
 
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');

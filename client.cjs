@@ -309,6 +309,8 @@ window.__ModuleLoader__.load({
       const [summary, setSummary] = useState(null);
       const [othersList, setOthersList] = useState([]);
       const [sessionsDetail, setSessionsDetail] = useState([]);
+      // 宿主回显的「本窗口正在看的会话」；行点击靠它 + isCurrent 判断"点的是不是自己"。
+      const [selfSessionId, setSelfSessionId] = useState(null);
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
       // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
@@ -378,8 +380,9 @@ window.__ModuleLoader__.load({
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
               const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
-              // 当前会话保留在列表里（2026-12-02 选 A），靠行首 ▸ 标出来；「完成」是否算未读由宿主按已读时间判。
+              // 当前会话保留在列表里（2026-12-02 选 A：行首 ▸ 标自己）；点自己那行是空操作，见行点击。
               setSessionsDetail(rowList);
+              if (resp.sessionId) setSelfSessionId(resp.sessionId);
               setDoneList(Array.isArray(resp.doneList) ? resp.doneList : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
               if (!prefsSeeded.current && resp.config && typeof resp.config === 'object') {
@@ -666,8 +669,18 @@ window.__ModuleLoader__.load({
                     {
                       key: item.sessionId,
                       type: 'button',
-                      title: '切到这个会话',
-                      onClick: () => { markSeen(item.sessionId); switchTo(item.sessionId); setListOpen(false); },
+                      title: item.isCurrent ? '当前会话（点它不切换）' : '切到这个会话',
+                      onClick: () => {
+                        // 自己那一行点了等于切到自己：不切换、不标已读、也不收起面板，否则看起来像"一点就收"。
+                        if (item.isCurrent || item.sessionId === selfSessionId) {
+                          reportClient({ event: 'list-click', sid: item.sessionId, self: true, action: 'noop' });
+                          return;
+                        }
+                        reportClient({ event: 'list-click', sid: item.sessionId, self: false, action: 'switch' });
+                        markSeen(item.sessionId);
+                        switchTo(item.sessionId);
+                        setListOpen(false);
+                      },
                       style: {
                         display: 'flex',
                         width: '100%',
