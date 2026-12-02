@@ -159,9 +159,16 @@ test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () =>
   assert.match(source, /activeId = hookCurrent \|\| statusId \|\| probeId/, '兜底顺序：hook → 探针 → store');
 });
 
+test('client.cjs：跳转自报要能定位（试过哪些路、ctx 上有没有 uiWorkspace）', () => {
+  assert.match(source, /tried\.push\(label \+ ':missing'\)/, '缺接口也要记一笔');
+  assert.match(source, /uiWorkspace: Boolean\(dshCtx && dshCtx\.uiWorkspace\)/, '报出 ctx 上有没有工作区控制器');
+  assert.match(source, /ctxKeys:/, '加载时把 ctx 的键名报出来');
+});
+
 test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {
   assert.match(source, /item\.title \|\| titleOf\(item\.sessionId\)/, '显示名必须和宿主排序用的标题同源');
 });
+
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
   assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');

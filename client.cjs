@@ -332,6 +332,9 @@ window.__ModuleLoader__.load({
           storeKeys: sessionStoreHook ? Object.keys(sessionStoreHook).slice(0, 12) : null,
           hookCurrent: hookCurrent,
           probeId: probeId || null,
+          // 跳转能不能做，先看这层有没有 uiWorkspace（2026-12-02 真机「点行没反应」时用来一次定死是接口缺失还是调用失败）。
+          ctxKeys: (() => { try { return Object.keys(dshCtx || {}).slice(0, 24); } catch { return null; } })(),
+          uiWorkspace: Boolean(dshCtx && dshCtx.uiWorkspace && typeof dshCtx.uiWorkspace.openSession === 'function'),
           location: (() => { try { return { href: window.location.href, hash: window.location.hash, search: window.location.search }; } catch { return null; } })(),
           // 样本一律取 hook（store 快照在真机里一直是 null），否则报上去的全是 null，没法定位。
           phaseSample: (() => { try { const p = sessionStoreHook && sessionStoreHook.phase; return p ? JSON.stringify(p).slice(0, 300) : null; } catch { return null; } })(),
@@ -476,33 +479,36 @@ window.__ModuleLoader__.load({
       const setPref = (patch) => setPrefs(writePrefs(patch));
 
       const switchTo = (sid) => {
+        // 每次点击只报一条汇总：试了哪些路、各自结果，便于一次定位（2026-12-02「点行没反应」）。
+        const tried = [];
+        const report = (extra) => reportClient({ event: 'switch', sid, tried, uiWorkspace: Boolean(dshCtx && dshCtx.uiWorkspace), propsUiWorkspace: Boolean(props && props.uiWorkspace), ...extra });
         const tries = [
           ['ctx.uiWorkspace', dshCtx && dshCtx.uiWorkspace],
           ['props.uiWorkspace', props && props.uiWorkspace],
         ];
         for (const [label, uw] of tries) {
+          if (!uw || typeof uw.openSession !== 'function') { tried.push(label + ':missing'); continue; }
           try {
-            if (uw && typeof uw.openSession === 'function') {
-              uw.openSession(sid);
-              reportClient({ event: 'switch', sid, via: label, ok: true });
-              return true;
-            }
+            uw.openSession(sid);
+            tried.push(label + ':ok');
+            report({ via: label, ok: true });
+            return true;
           } catch (error) {
-            reportClient({ event: 'switch', sid, via: label, ok: false, error: String(error) });
+            tried.push(label + ':' + String(error && error.message ? error.message : error));
           }
         }
         for (const [label, ctl] of [['props.sessions', props && props.sessions], ['ctx.sessions', dshCtx && dshCtx.sessions]]) {
+          if (!ctl || typeof ctl.retain !== 'function') { tried.push(label + ':missing'); continue; }
           try {
-            if (ctl && typeof ctl.retain === 'function') {
-              ctl.retain(sid, { source: 'mainView' });
-              reportClient({ event: 'switch', sid, via: label, ok: true });
-              return true;
-            }
+            ctl.retain(sid, { source: 'mainView' });
+            tried.push(label + ':ok');
+            report({ via: label, ok: true });
+            return true;
           } catch (error) {
-            reportClient({ event: 'switch', sid, via: label, ok: false, error: String(error) });
+            tried.push(label + ':' + String(error && error.message ? error.message : error));
           }
         }
-        reportClient({ event: 'switch', sid, via: 'none', ok: false });
+        report({ via: 'none', ok: false });
         return false;
       };
       const markSeen = (sid) => {
