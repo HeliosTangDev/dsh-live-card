@@ -199,6 +199,11 @@ test('client.cjs：列表行标题优先用行内 title（与拼音排序键一�
 });
 
 
+test('client.cjs：页面首次点击/按键就预热音频（刷新后不点卡片也能响）', () => {
+  assert.match(source, /addEventListener\('pointerdown', prime, \{ once: true, passive: true \}\)/, '首次点击预热');
+  assert.match(source, /addEventListener\('keydown', prime, \{ once: true \}\)/, '首次按键也预热');
+});
+
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
   assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');

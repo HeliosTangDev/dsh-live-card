@@ -427,6 +427,22 @@ window.__ModuleLoader__.load({
         };
       }, [activeId]);
 
+      // 2026-12-03：浏览器/Electron 只有在用户手势后才会出声。以前只有点卡片才预热，
+      // 刷新后若没点卡片，完成音会被吞。这里加一次性兜底：页面任意处首次点击/按键就预热。
+      useEffect(() => {
+        const prime = () => { primeAudio(); };
+        try {
+          document.addEventListener('pointerdown', prime, { once: true, passive: true });
+          document.addEventListener('keydown', prime, { once: true });
+        } catch {}
+        return () => {
+          try {
+            document.removeEventListener('pointerdown', prime);
+            document.removeEventListener('keydown', prime);
+          } catch {}
+        };
+      }, []);
+
       useEffect(() => {
         const phase = view?.phase;
         const approval = summary?.approval ?? 0;
