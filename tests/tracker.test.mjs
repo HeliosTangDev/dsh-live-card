@@ -348,8 +348,8 @@ test('sessionListPhase: current session follows the card phase, idle rows are no
   assert.equal(others.phase, 'done', 'other session keeps unread done');
   assert.equal(others.keep, true, 'unread done of another session stays listed');
   const freshCur = sessionListPhase({ key: 's1', st: { ...base, updatedAt: NOW - 1000 }, sid: 's1', viewedAt: 0, config: DEFAULT_CONFIG, now: NOW });
-  assert.equal(freshCur.phase, 'done', 'just-finished current session still shows done briefly');
-  assert.equal(freshCur.keep, true);
+  assert.equal(freshCur.phase, 'idle', 'current session finished -> treated as idle');
+  assert.equal(freshCur.keep, false, 'current session must not be listed as soon as it finishes');
   const seenOther = sessionListPhase({ key: 's2', st: base, sid: 's1', viewedAt: NOW, config: DEFAULT_CONFIG, now: NOW });
   assert.equal(seenOther.keep, false, 'seen done of another session drops out');
 });

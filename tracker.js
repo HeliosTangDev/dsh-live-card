@@ -304,9 +304,13 @@ export function sessionListPhase({ key, st, sid, viewedAt = 0, config, now } = {
   const unseenDone = s.phase === 'done' && s.updatedAt > viewedAt;
   const isCurrent = Boolean(sid) && key === sid;
   const running = s.phase === 'thinking' || s.phase === 'running_tool' || s.phase === 'streaming';
-  const phase = !isCurrent && unseenDone ? 'done' : (s.phase === 'done' && !unseenDone ? 'idle' : shown.phase);
+  // 2026-12-03 本人规则：正在看的会话完成后**立即**不进列表（不留 8 秒「已完成」）；
+  // 别的会话完成后显示「完成」，点过去（?seen=）即消失。
+  const phase = isCurrent
+    ? (s.phase === 'done' ? 'idle' : shown.phase)
+    : (unseenDone ? 'done' : (s.phase === 'done' ? 'idle' : shown.phase));
   const keep = isCurrent
-    ? phase !== 'idle' && phase !== 'error'
+    ? running || s.phase === 'waiting_approval'
     : running || s.phase === 'waiting_approval' || unseenDone;
   return { phase, keep, toolName: shown.toolName, isCurrent };
 }

@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -307,8 +307,9 @@ test('会话列表：轮询不会把未读完成标成已读（只有 ?seen= 才
   const onEvent = handlers.get('session/event');
   onEvent({ sessionId: 'A', now: Date.now() }, { type: 'tool/call', data: { name: 'pwsh' } });
   onEvent({ sessionId: 'A', now: Date.now() }, { type: 'turn/end' });
-  // 2026-12-02：轮询按 lastActive 标已读会误伤别的窗口（本人「这个情况应该是完成啊」），改成只有 ?seen= 才算看过
-  const snap = snapshot(routes, '?wait=0');
+  // A 完成、当前页切到 B，所以 A 属于"别的会话"：应显示完成，且轮询不改已读
+  onEvent({ sessionId: 'B', now: Date.now() }, { type: 'tool/call', data: { name: 'read' } });
+  const snap = snapshot(routes, '?sessionId=B');
   const row = snap.sessionsDetail.find((r) => r.sessionId === 'A');
   assert.ok(row, '轮询后仍应作为未读完成列出');
   assert.equal(row.phase, 'done', '状态仍是已完成');
