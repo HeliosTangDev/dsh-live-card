@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -87,9 +87,10 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
   assert.match(source, /keys:/, '报出 store 键名，便于判断该取哪个字段');
 });
 
-test('client.cjs：完成音按会话记录 doneAt', () => {
-  assert.match(source, /prevDoneAt/, '要记住每个会话的完成时间');
-  assert.match(source, /new Map\(\)/, '用 Map 按会话分别记，避免跟随切换误判');
+test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
+  assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
+  assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
+  assert.match(source, /__pure: \{ decideDoneChime \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -204,10 +205,9 @@ test('client.cjs：页面首次点击/按键就预热音频（刷新后不点卡
   assert.match(source, /addEventListener\('keydown', prime, \{ once: true \}\)/, '首次按键也预热');
 });
 
-test('client.cjs：本会话完成音除了 doneList 还要看 view.doneAt（防漏响）', () => {
-  assert.match(source, /const prevDoneAtView = useRef\(undefined\)/, '独立基线');
-  assert.match(source, /const viewDoneHit = prevViewDoneAt !== undefined && viewDoneAt > prevViewDoneAt/, 'doneAt 变新就响');
-  assert.match(source, /if \(doneHit \|\| viewDoneHit\)/, '两条路合并成一次响铃');
+test('client.cjs：本会话完成音看 view.doneAt，且要求此前见过它在跑', () => {
+  assert.match(source, /viewHit = sawActive && viewDoneAt > st\.viewDoneAt/, 'doneAt 变新且见过运行态才响');
+  assert.match(source, /reason: doneHit \? 'doneList' : viewHit \? 'view' : 'none'/, '自报能区分来源');
 });
 
 test('client.cjs：会话标题字段兼容多种命名', () => {

@@ -284,6 +284,34 @@ window.__ModuleLoader__.load({
       }, [st, onId]);
       return null;
     }
+    // ── 纯判定：完成响铃要不要响（2026-12-04 抽出，便于单测；React effect 只调用它）──
+    // 规则：别的会话按 doneList 比时间；本会话按 view.doneAt 比时间，且要求此前见过它在跑
+    //（避免页面加载时就处于 done 状态而开机响一声）。state = { seen: Map, viewDoneAt, sawActive }。
+    const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'streaming', 'waiting_approval']);
+    function decideDoneChime({ doneList, view, soundEnabled, state } = {}) {
+      const st = state && state.seen instanceof Map ? state : { seen: new Map(), viewDoneAt: undefined, sawActive: false };
+      const seen = new Map(st.seen);
+      let doneHit = false;
+      for (const item of Array.isArray(doneList) ? doneList : []) {
+        if (!item || typeof item.sessionId !== 'string') continue;
+        const prev = seen.get(item.sessionId);
+        seen.set(item.sessionId, item.doneAt);
+        if (prev !== undefined && item.doneAt > prev) doneHit = true;
+      }
+      const v = view || {};
+      const viewDoneAt = Number(v.doneAt) || 0;
+      const sawActive = Boolean(st.sawActive) || ACTIVE_PHASES.has(v.phase);
+      let viewHit = false;
+      if (st.viewDoneAt === undefined) viewHit = sawActive && viewDoneAt > 0;
+      else viewHit = sawActive && viewDoneAt > st.viewDoneAt;
+      const chime = Boolean(soundEnabled) && (doneHit || viewHit);
+      return {
+        chime,
+        reason: doneHit ? 'doneList' : viewHit ? 'view' : 'none',
+        state: { seen, viewDoneAt, sawActive },
+      };
+    }
+
     function LiveCardOverlay(props) {
       const { useSessions, dshCtx } = props;
       // Cordis 规则：没写进 inject 的服务，访问会直接抛 "cannot get property X without inject"（2026-12-02 真机踩过，
@@ -342,9 +370,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
-      const prevDoneAt = useRef(new Map());
-      // 本会话 view.doneAt 的上一次值（兜底响铃用）；undefined = 还没建立基线。
-      const prevDoneAtView = useRef(undefined);
+      const chimeState = useRef(null);
       const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
@@ -453,26 +479,18 @@ window.__ModuleLoader__.load({
         const prevAppr = prevApproval.current;
         prevPhase.current = phase;
         prevApproval.current = approval;
-        if (!prefs.soundEnabled) return;
-        // 按会话记录完成时间：谁新完成就为谁响一次，避免卡片跟随的会话切换造成误判。
-        const seenDone = prevDoneAt.current;
-        let doneHit = false;
-        if (seenDone instanceof Map) {
-          for (const item of doneList) {
-            const prev = seenDone.get(item.sessionId);
-            seenDone.set(item.sessionId, item.doneAt);
-            if (prev !== undefined && item.doneAt > prev) doneHit = true;
-          }
-        }
-        // 兜底：本会话的 view.doneAt 变新也算完成（doneList 有时在两次轮询之间被后来的事件挤掉，
-        // 只靠逐会话基线会漏响——2026-12-04 实测：97d9 响了、本会话这次没响）。
-        const viewDoneAt = Number(view && view.doneAt) || 0;
-        const prevViewDoneAt = prevDoneAtView.current;
-        prevDoneAtView.current = viewDoneAt;
-        const viewDoneHit = prevViewDoneAt !== undefined && viewDoneAt > prevViewDoneAt;
-        if (doneHit || viewDoneHit) {
-          playChime('done');
+        if (!prefs.soundEnabled) {
+          // 静音也要更新基线，否则重新打开时会补响一轮历史完成。
+          chimeState.current = decideDoneChime({ doneList, view, soundEnabled: false, state: chimeState.current }).state;
           return;
+        }
+        {
+          const decision = decideDoneChime({ doneList, view, soundEnabled: true, state: chimeState.current });
+          chimeState.current = decision.state;
+          if (decision.chime) {
+            playChime('done');
+            return;
+          }
         }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
         if (approval > prevAppr) {
@@ -768,6 +786,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime } };
   },
 });

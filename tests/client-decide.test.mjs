@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+// 客户端模块是「注册给壳」的 CJS：在 Node 里用假 window 截住 factory，就能直接测试纯判定函数。
+const require = createRequire(import.meta.url);
+let registered = null;
+globalThis.window = { __ModuleLoader__: { load(m) { registered = m; } } };
+require('../client.cjs');
+
+const ReactStub = {
+  Component: class {},
+  createElement: () => null,
+  Fragment: 'fragment',
+  useState: (v) => [v, () => {}],
+  useEffect: () => {},
+  useRef: (v) => ({ current: v }),
+};
+const api = registered.factory((name) => (name === 'react' ? ReactStub : {}));
+const decide = api.__pure.decideDoneChime;
+
+const done = (sessionId, doneAt) => ({ sessionId, doneAt });
+const view = (phase, doneAt = 0) => ({ phase, doneAt });
+
+test('decideDoneChime：页面加载时就处于完成态，开机不响（只记基线）', () => {
+  const r = decide({ doneList: [done('a', 100)], view: view('done', 100), soundEnabled: true, state: null });
+  assert.equal(r.chime, false);
+  assert.equal(r.state.viewDoneAt, 100);
+});
+
+test('decideDoneChime：见过它在跑之后再完成，本会话要响', () => {
+  const s1 = decide({ doneList: [], view: view('running_tool', 0), soundEnabled: true, state: null });
+  assert.equal(s1.chime, false);
+  const s2 = decide({ doneList: [], view: view('done', 200), soundEnabled: true, state: s1.state });
+  assert.equal(s2.chime, true, '加载后第一次完成必须响（旧实现被基线规则吞掉）');
+  assert.equal(s2.reason, 'view');
+});
+
+test('decideDoneChime：同一个 doneAt 反复轮询不重复响', () => {
+  let st = decide({ doneList: [], view: view('running_tool', 0), soundEnabled: true, state: null }).state;
+  st = decide({ doneList: [], view: view('done', 200), soundEnabled: true, state: st }).state;
+  const again = decide({ doneList: [], view: view('idle', 200), soundEnabled: true, state: st });
+  assert.equal(again.chime, false);
+});
+
+test('decideDoneChime：别的会话完成时间变新要响，首帧已有记录则只记基线', () => {
+  const first = decide({ doneList: [done('b', 50)], view: view('running_tool', 0), soundEnabled: true, state: null });
+  assert.equal(first.chime, false, '首次见到不算新完成');
+  const next = decide({ doneList: [done('b', 60)], view: view('running_tool', 0), soundEnabled: true, state: first.state });
+  assert.equal(next.chime, true);
+  assert.equal(next.reason, 'doneList');
+});
+
+test('decideDoneChime：静音期间完成不响，恢复声音后也不补响', () => {
+  let st = decide({ doneList: [], view: view('running_tool', 0), soundEnabled: false, state: null }).state;
+  st = decide({ doneList: [], view: view('done', 300), soundEnabled: false, state: st }).state;
+  const back = decide({ doneList: [], view: view('idle', 300), soundEnabled: true, state: st });
+  assert.equal(back.chime, false);
+});
