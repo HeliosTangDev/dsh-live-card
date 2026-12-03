@@ -343,6 +343,8 @@ window.__ModuleLoader__.load({
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
       const prevDoneAt = useRef(new Map());
+      // 本会话 view.doneAt 的上一次值（兜底响铃用）；undefined = 还没建立基线。
+      const prevDoneAtView = useRef(undefined);
       const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
@@ -454,15 +456,23 @@ window.__ModuleLoader__.load({
         if (!prefs.soundEnabled) return;
         // 按会话记录完成时间：谁新完成就为谁响一次，避免卡片跟随的会话切换造成误判。
         const seenDone = prevDoneAt.current;
+        let doneHit = false;
         if (seenDone instanceof Map) {
           for (const item of doneList) {
             const prev = seenDone.get(item.sessionId);
             seenDone.set(item.sessionId, item.doneAt);
-            if (prev !== undefined && item.doneAt > prev) {
-              playChime('done');
-              return;
-            }
+            if (prev !== undefined && item.doneAt > prev) doneHit = true;
           }
+        }
+        // 兜底：本会话的 view.doneAt 变新也算完成（doneList 有时在两次轮询之间被后来的事件挤掉，
+        // 只靠逐会话基线会漏响——2026-12-04 实测：97d9 响了、本会话这次没响）。
+        const viewDoneAt = Number(view && view.doneAt) || 0;
+        const prevViewDoneAt = prevDoneAtView.current;
+        prevDoneAtView.current = viewDoneAt;
+        const viewDoneHit = prevViewDoneAt !== undefined && viewDoneAt > prevViewDoneAt;
+        if (doneHit || viewDoneHit) {
+          playChime('done');
+          return;
         }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
         if (approval > prevAppr) {
@@ -476,7 +486,7 @@ window.__ModuleLoader__.load({
           playChime(isApproval ? 'waiting_approval' : 'error');
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, summary?.approval, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, view?.doneAt, summary?.approval, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。

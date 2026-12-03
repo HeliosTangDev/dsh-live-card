@@ -204,6 +204,12 @@ test('client.cjs：页面首次点击/按键就预热音频（刷新后不点卡
   assert.match(source, /addEventListener\('keydown', prime, \{ once: true \}\)/, '首次按键也预热');
 });
 
+test('client.cjs：本会话完成音除了 doneList 还要看 view.doneAt（防漏响）', () => {
+  assert.match(source, /const prevDoneAtView = useRef\(undefined\)/, '独立基线');
+  assert.match(source, /const viewDoneHit = prevViewDoneAt !== undefined && viewDoneAt > prevViewDoneAt/, 'doneAt 变新就响');
+  assert.match(source, /if \(doneHit \|\| viewDoneHit\)/, '两条路合并成一次响铃');
+});
+
 test('client.cjs：会话标题字段兼容多种命名', () => {
   assert.match(source, /displayTitle \|\| rec\.title/, '标题字段有多种命名');
   assert.match(source, /byIdSample/, '取不到标题时上报样本便于定位');
