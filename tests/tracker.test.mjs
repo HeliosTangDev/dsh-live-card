@@ -15,6 +15,7 @@ import {
   othersSummary,
   othersList,
   sessionRows,
+  sessionListPhase,
 } from '../tracker.js';
 
 const NOW = 1_800_000_000_000;
@@ -336,3 +337,19 @@ test('statusView：完成短暂显示后回落待命', () => {
   assert.equal(fresh.phase, 'done', '完成 1 秒内仍显示已完成');
 });
 
+
+// 2026-12-03: current session row must follow the card's own phase (done -> idle after linger), not the unread-done label.
+test('sessionListPhase: current session follows the card phase, idle rows are not listed', () => {
+  const base = { sessionId: 's1', phase: 'done', updatedAt: NOW - 20000, doneAt: NOW - 20000, toolName: null };
+  const cur = sessionListPhase({ key: 's1', st: base, sid: 's1', viewedAt: 0, config: DEFAULT_CONFIG, now: NOW });
+  assert.equal(cur.phase, 'idle', 'current session shows idle once done expires');
+  assert.equal(cur.keep, false, 'idle current session must not be listed');
+  const others = sessionListPhase({ key: 's2', st: base, sid: 's1', viewedAt: 0, config: DEFAULT_CONFIG, now: NOW });
+  assert.equal(others.phase, 'done', 'other session keeps unread done');
+  assert.equal(others.keep, true, 'unread done of another session stays listed');
+  const freshCur = sessionListPhase({ key: 's1', st: { ...base, updatedAt: NOW - 1000 }, sid: 's1', viewedAt: 0, config: DEFAULT_CONFIG, now: NOW });
+  assert.equal(freshCur.phase, 'done', 'just-finished current session still shows done briefly');
+  assert.equal(freshCur.keep, true);
+  const seenOther = sessionListPhase({ key: 's2', st: base, sid: 's1', viewedAt: NOW, config: DEFAULT_CONFIG, now: NOW });
+  assert.equal(seenOther.keep, false, 'seen done of another session drops out');
+});

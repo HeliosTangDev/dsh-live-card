@@ -3,7 +3,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows } from './tracker.js';
+import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows, sessionListPhase } from './tracker.js';
 
 export const name = 'live-card';
 export const inject = [];
@@ -289,15 +289,11 @@ export function apply(ctx, rawConfig) {
       othersList: othersList(others),
       doneList: [...states.entries()].filter(([, st]) => st && st.doneAt > 0).slice(0, 20).map(([key, st]) => ({ sessionId: key, doneAt: st.doneAt })),
       sessionsDetail: sessionRows({ list: [...states.entries()].flatMap(([key, st]) => {
-        const unseenDone = st.phase === 'done' && st.updatedAt > (viewedAt.get(key) || 0);
-        // 2026-12-02 23:2x 本人「那列表就改回去」：只列需要看一眼的（运行中/待审/未读完成）+ 当前会话，
-        // 不把会话库里所有会话都堆进来。
-        const running = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
-        const keep = running || st.phase === 'waiting_approval' || unseenDone;
-        if (!keep) return [];
-        const shown = statusView(st, config, now);
-        const phase = unseenDone ? 'done' : (st.phase === 'done' ? 'idle' : shown.phase);
-        return [{ sessionId: key, phase, toolName: shown.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
+        // 2026-12-03：当前会话跟卡片同一口径（完成到点回落待命，不回显"已完成"），待命不列；
+        // 别的会话仍是"未读完成才列、看过即消失"。
+        const row = sessionListPhase({ key, st, sid, viewedAt: viewedAt.get(key) || 0, config, now });
+        if (!row.keep) return [];
+        return [{ sessionId: key, phase: row.phase, toolName: row.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
       }), currentId: sid }),
       debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
       rev: revision,

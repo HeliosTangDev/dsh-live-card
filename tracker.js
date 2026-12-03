@@ -296,6 +296,21 @@ function sessionSortKey(row) {
   return (row && (row.title || row.sessionId)) || '';
 }
 
+// 单行口径（2026-12-03）：当前会话跟卡片同一 phase（完成到点回落待命、不回显"未读完成"），
+// 待命的当前会话不列；别的会话未读完成才列，看过即消失。
+export function sessionListPhase({ key, st, sid, viewedAt = 0, config, now } = {}) {
+  const s = st || {};
+  const shown = statusView(s, config, now);
+  const unseenDone = s.phase === 'done' && s.updatedAt > viewedAt;
+  const isCurrent = Boolean(sid) && key === sid;
+  const running = s.phase === 'thinking' || s.phase === 'running_tool' || s.phase === 'streaming';
+  const phase = !isCurrent && unseenDone ? 'done' : (s.phase === 'done' && !unseenDone ? 'idle' : shown.phase);
+  const keep = isCurrent
+    ? phase !== 'idle' && phase !== 'error'
+    : running || s.phase === 'waiting_approval' || unseenDone;
+  return { phase, keep, toolName: shown.toolName, isCurrent };
+}
+
 export function sessionRows({ list, currentId, excludeCurrent = false } = {}) {
   if (!Array.isArray(list)) return [];
   const rows = list
