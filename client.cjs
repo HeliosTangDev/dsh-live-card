@@ -319,6 +319,20 @@ window.__ModuleLoader__.load({
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
       const hookCurrent = (sessionStoreHook && (sessionStoreHook.current || sessionStoreHook.currentSessionId)) || null;
+      // 窗口标题 = 当前会话标题（DSH 桌面/网页都这么显示）。用它去 byId 里反查，唯一命中就认定是自己；
+      // 命中不到或不唯一则返回 null，退回宿主回显的 id。这样别的会话在跑后台任务也不会把"当前"抢走。
+      const selfIdByTitle = (() => {
+        try {
+          const t = String(document.title || '').trim();
+          if (!t || !sessionsById) return null;
+          const hits = Object.keys(sessionsById).filter((id) => {
+            const rec = sessionsById[id] || {};
+            return rec.displayTitle === t || rec.title === t;
+          });
+          return hits.length === 1 ? hits[0] : null;
+        } catch { return null; }
+      })();
+      const effectiveSelfId = selfIdByTitle || null;
       // 探针结果兜底：hookCurrent 取不到（store 里没有 current 键）时，用独立子组件调 useSessionStatus 拿到的 id。
       const [probeId, setProbeId] = useState(null);
       const activeId = hookCurrent || statusId || probeId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
@@ -337,10 +351,14 @@ window.__ModuleLoader__.load({
         reportClient({
           event: 'active',
           propKeys: Object.keys(props || {}).slice(0, 16),
-          statusKeys: null,
+           statusKeys: null,
           storeKeys: sessionStoreHook ? Object.keys(sessionStoreHook).slice(0, 12) : null,
           hookCurrent: hookCurrent,
           probeId: probeId || null,
+          // 2026-12-03：宿主按"最近有事件的会话"猜当前会猜错（别的会话在跑后台任务时），
+          // 这里把窗口标题报上来，用于和 byId 的 displayTitle 对齐认出自己。
+          docTitle: (() => { try { return String(document.title || '').slice(0, 80); } catch { return null; } })(),
+          selfByTitle: (() => { try { return selfIdByTitle || null; } catch { return null; } })(),
           // 跳转能不能做，先看这层有没有 uiWorkspace（2026-12-02 真机「点行没反应」时用来一次定死是接口缺失还是调用失败）。
           ctxKeys: (() => { try { return Object.keys(dshCtx || {}).slice(0, 24); } catch { return null; } })(),
           uiWorkspace: Boolean(ctxService('uiWorkspace') && typeof ctxService('uiWorkspace').openSession === 'function'),
@@ -465,6 +483,8 @@ window.__ModuleLoader__.load({
       // 列表行直接用宿主下发的 sessionsDetail（只含需要看一眼的 + 当前会话，宿主已按拼音排好）。
       // 2026-12-02 23:2x 本人「那列表就改回去」：撤销"列出会话库全部会话"的做法。
       const listRows = sessionsDetail;
+      // 哪一行是"我"：优先用窗口标题反查出的会话 id；反查不到才用宿主的 isCurrent（宿主按 lastActive 猜，会猜错）。
+      const isSelfRow = (item) => (effectiveSelfId ? item.sessionId === effectiveSelfId : Boolean(item.isCurrent));
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
       const line = usage && usage.line ? usage.line : null;
       const balanceText = line && line.balance ? line.balance.text : '';
@@ -678,7 +698,7 @@ window.__ModuleLoader__.load({
                       onClick: () => {
                         // 每一行都真的发起跳转（2026-12-02：曾对 isCurrent 行做空操作，但"谁是自己"由宿主按
                         // "最近有事件"判定，切到别的会话后会指错，导致那一行点了没反应；openSession 本身幂等）。
-                        const selfLike = Boolean(item.isCurrent);
+                        const selfLike = Boolean(isSelfRow(item));
                         reportClient({ event: 'list-click', sid: item.sessionId, self: selfLike, action: 'switch' });
                         markSeen(item.sessionId);
                         switchTo(item.sessionId);
@@ -700,7 +720,7 @@ window.__ModuleLoader__.load({
                         textAlign: 'left',
                       },
                     },
-                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (item.isCurrent || (activeId && item.sessionId === activeId) ? '▸ ' : '') + (item.title || titleOf(item.sessionId))),
+                    h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (isSelfRow(item) ? '▸ ' : '') + (item.title || titleOf(item.sessionId))),
                     h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
                       h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),

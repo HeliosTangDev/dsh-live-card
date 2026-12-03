@@ -67,7 +67,7 @@ test('client.cjs：会话列表行不显示工具名', () => {
 test('client.cjs：会话列表逐条渲染并可点击', () => {
   assert.match(source, /sessionsDetail/, '列表数据来自宿主下发的会话明细');
   assert.match(source, /会话列表（点行切换）/, '面板是逐条列表而不是笼统汇总');
-  assert.match(source, /activeId && item\.sessionId === activeId/, '标出当前会话');
+  assert.match(source, /isSelfRow\(item\)/, '标出当前会话');
   assert.match(source, /item\.phaseLabel/, '每行显示自己的状态');
 });
 
@@ -149,9 +149,11 @@ test('client.cjs：外层组件不直接调会抛异常的 hook', () => {
   assert.match(source, /phaseSample/, '把 store 的 phase 结构报出来便于定位');
 });
 
-test('client.cjs：当前会话留在列表里，用 ▸ 标出来', () => {
-  assert.doesNotMatch(source, /rowList\.filter\(/, '客户端不再过滤列表行，当前会话要被标出来而不是藏起来');
-  assert.match(source, /item\.isCurrent \|\| \(activeId && item\.sessionId === activeId\)/, '当前会话那一行用 ▸ 标出');
+test('client.cjs：▸ 指向本窗口所在会话（优先窗口标题反查，不靠宿主猜）', () => {
+  assert.match(source, /const selfIdByTitle = \(\(\) => \{/, '要用窗口标题反查会话 id');
+  assert.match(source, /document\.title/, '读取窗口标题');
+  assert.match(source, /const isSelfRow = \(item\) => \(effectiveSelfId \? item\.sessionId === effectiveSelfId : Boolean\(item\.isCurrent\)\)/, '反查优先，宿主 isCurrent 只作兜底');
+  assert.match(source, /isSelfRow\(item\) \? '▸ ' : ''/, '箭头用这个判定');
 });
 
 test('client.cjs：探针拿到的当前会话 id 参与 activeId 兜底', () => {
@@ -177,7 +179,7 @@ test('client.cjs：跳转自报要能定位（试过哪些路、ctx 上有没有
 test('client.cjs：每一行点击都要真的发起跳转（不许吞点击）', () => {
   assert.match(source, /action: 'switch'/, '点击统一走 switch 分支');
   assert.doesNotMatch(source, /action: 'noop'/, '不再有"点了什么都不做"的分支');
-  assert.match(source, /const selfLike = Boolean\(item\.isCurrent\)/, '当前行标记只用于自报，不影响是否跳转');
+  assert.match(source, /const selfLike = Boolean\(isSelfRow\(item\)\)/, '当前行标记只用于自报，不影响是否跳转');
 });
 
 test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
@@ -206,6 +208,7 @@ test('client.cjs：完成音依赖 doneList 变化', () => {
   assert.match(source, /doneKey, prefs\.soundEnabled/, 'effect 依赖必须包含它，否则列表更新不会重跑');
 });
 test('client.cjs：箭头只指向客户端确认的当前会话', () => {
-  assert.match(source, /activeId && item\.sessionId === activeId/, '不再用宿主的 isCurrent（那是最后活跃）');
+  assert.match(source, /const isSelfRow = \(item\) =>/, '箭头判定集中在 isSelfRow');
+  assert.match(source, /effectiveSelfId/, '优先用窗口标题反查出的 id');
   assert.match(source, /storeKeys/, '上报 store 键名便于找 current');
 });
