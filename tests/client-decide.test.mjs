@@ -57,3 +57,20 @@ test('decideDoneChime：静音期间完成不响，恢复声音后也不补响',
   const back = decide({ doneList: [], view: view('idle', 300), soundEnabled: true, state: st });
   assert.equal(back.chime, false);
 });
+
+const pick = api.__pure.pickSelfSession;
+
+test('pickSelfSession：retainedBy.mainView 唯一的那个就是本窗口会话', () => {
+  const byId = {
+    a: { retainedBy: { sidebarView: 1 } },
+    b: { retainedBy: { sidebarView: 1, mainView: 1 } },
+    c: {},
+  };
+  assert.equal(pick(byId), 'b');
+});
+
+test('pickSelfSession：认不出（0 个或多个 mainView）返回 null，别乱认', () => {
+  assert.equal(pick({ a: { retainedBy: {} } }), null);
+  assert.equal(pick({ a: { retainedBy: { mainView: 1 } }, b: { retainedBy: { mainView: 1 } } }), null);
+  assert.equal(pick(null), null);
+});

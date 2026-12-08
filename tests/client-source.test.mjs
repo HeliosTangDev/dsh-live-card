@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -90,7 +90,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -192,7 +192,7 @@ test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
 
 test('client.cjs：列表行直接用宿主下发的会话明细（不自己拼全会话）', () => {
   assert.match(source, /const listRows = sessionsDetail/, '渲染宿主给的行即可');
-  assert.doesNotMatch(source, /Object\.keys\(byId\)/, '不再把会话库全部会话塞进列表');
+  assert.match(source, /function pickSelfSession\(byId\)/, 'byId 只用来认“自己在哪”，不往列表塞会话');
 });
 
 test('client.cjs：列表行标题优先用行内 title（与拼音排序键一致）', () => {

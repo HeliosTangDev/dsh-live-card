@@ -312,6 +312,20 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // ── 纯判定：哪个会话是「本窗口正在看的那个」──
+    // 会话库里 retainedBy.mainView > 0 的那个就是主视图会话（唯一命中才采用）；认不出返回 null。
+    function pickSelfSession(byId) {
+      try {
+        if (!byId || typeof byId !== 'object') return null;
+        const hits = Object.keys(byId).filter((id) => {
+          const rec = byId[id] || {};
+          const retained = rec.retainedBy || {};
+          return Number(retained.mainView) > 0;
+        });
+        return hits.length === 1 ? hits[0] : null;
+      } catch { return null; }
+    }
+
     function LiveCardOverlay(props) {
       const { useSessions, dshCtx } = props;
       // Cordis 规则：没写进 inject 的服务，访问会直接抛 "cannot get property X without inject"（2026-12-02 真机踩过，
@@ -360,7 +374,8 @@ window.__ModuleLoader__.load({
           return hits.length === 1 ? hits[0] : null;
         } catch { return null; }
       })();
-      const effectiveSelfId = selfIdByTitle || null;
+      const selfIdByRetain = pickSelfSession(sessionsById);
+      const effectiveSelfId = selfIdByTitle || selfIdByRetain || null;
       // 探针结果兜底：hookCurrent 取不到（store 里没有 current 键）时，用独立子组件调 useSessionStatus 拿到的 id。
       const [probeId, setProbeId] = useState(null);
       const activeId = hookCurrent || statusId || probeId || (storeSnap && (storeSnap.current || storeSnap.currentSessionId)) || null;
@@ -387,6 +402,7 @@ window.__ModuleLoader__.load({
           // 这里把窗口标题报上来，用于和 byId 的 displayTitle 对齐认出自己。
           docTitle: (() => { try { return String(document.title || '').slice(0, 80); } catch { return null; } })(),
           selfByTitle: (() => { try { return selfIdByTitle || null; } catch { return null; } })(),
+          selfByRetain: (() => { try { return selfIdByRetain || null; } catch { return null; } })(),
           // 跳转能不能做，先看这层有没有 uiWorkspace（2026-12-02 真机「点行没反应」时用来一次定死是接口缺失还是调用失败）。
           ctxKeys: (() => { try { return Object.keys(dshCtx || {}).slice(0, 24); } catch { return null; } })(),
           uiWorkspace: Boolean(ctxService('uiWorkspace') && typeof ctxService('uiWorkspace').openSession === 'function'),
@@ -411,7 +427,11 @@ window.__ModuleLoader__.load({
           while (!cancelled) {
             let resp = null;
             const qs = ['rev=' + rev, 'wait=20000'];
-            if (activeId) qs.push('sessionId=' + encodeURIComponent(activeId));
+            // 把"本窗口正在看的会话"告诉宿主：宿主据此只标这个会话已读（与卡片 view 也据此对齐）。
+            // 优先用会话库 retainedBy.mainView 认出的自己；认不出才退回 activeId；
+            // 两个都没有就不带参数（宿主只按 lastActive 兜底，不标已读）。
+            const sidParam = effectiveSelfId || activeId || null;
+            if (sidParam) qs.push('sessionId=' + encodeURIComponent(sidParam));
             try {
               const r = await fetch(SNAPSHOT + '?' + qs.join('&'), { cache: 'no-store', signal: ctrl.signal });
               if (r.ok) resp = await r.json();
@@ -453,7 +473,7 @@ window.__ModuleLoader__.load({
           ctrl.abort();
           window.removeEventListener(PREFS_EVENT, onPrefs);
         };
-      }, [activeId]);
+      }, [activeId, effectiveSelfId]);
 
       // 2026-12-03：浏览器/Electron 只有在用户手势后才会出声。以前只有点卡片才预热，
       // 刷新后若没点卡片，完成音会被吞。这里加一次性兜底：页面任意处首次点击/按键就预热。
@@ -786,6 +806,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession } };
   },
 });
