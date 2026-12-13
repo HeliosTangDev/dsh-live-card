@@ -58,6 +58,15 @@ function sendJson(res, payload, statusCode = 200) {
 }
 
 export function apply(ctx, rawConfig) {
+  // 热重载时上一个模块实例的 helper 可能还活着（它的 stdin 由旧实例持有），
+  // 两个实例会互相清点，表现为“点刚画上就没了”。这里启动时清掉遗留进程一次。
+  if (process.platform === 'win32' && process.env.DSH_LIVE_CARD_NO_DOT !== '1') {
+    try {
+      const kill = spawn('taskkill', ['/F', '/IM', 'LiveCardDot.exe'], { windowsHide: true, stdio: 'ignore' });
+      kill.on('error', () => {});
+      kill.unref();
+    } catch {}
+  }
   const config = normalizeConfig(rawConfig);
   const states = new Map();
   const viewedAt = new Map();
