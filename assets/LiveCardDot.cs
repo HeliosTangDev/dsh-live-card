@@ -91,6 +91,46 @@ internal static class LiveCardDot
         catch { }
     }
 
+    // 单实例接管：每个实例把 PID 写进 owner 文件，运行中定期检查；
+    // 发现不是自己（有新实例接管）就退出，避免两个实例互相清点。
+    private static string OwnerFile()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DSH", "live-card", "dot-owner.txt");
+    }
+
+    private static void ClaimOwnership()
+    {
+        try
+        {
+            string path = OwnerFile();
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, Process.GetCurrentProcess().Id.ToString());
+        }
+        catch { }
+    }
+
+    private static void WatchOwnership(int myPid)
+    {
+        var t = new Thread(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(500);
+                try
+                {
+                    int pid;
+                    string value = File.ReadAllText(OwnerFile()).Trim();
+                    if (int.TryParse(value, out pid) && pid != myPid) Environment.Exit(0);
+                }
+                catch { }
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+
     private static bool IsDshProcess(uint pid)
     {
         try
@@ -287,6 +327,10 @@ internal static class LiveCardDot
 
         ITaskbarList3 taskbar;
         try { taskbar = CreateTaskbar(); } catch (Exception e) { Log(e.Message); return 3; }
+
+        // 接管：写自己的 PID，并盯着 owner 文件；有更新的实例就退出。
+        ClaimOwnership();
+        WatchOwnership(Process.GetCurrentProcess().Id);
 
         int hr;
         var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
