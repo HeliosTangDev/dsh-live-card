@@ -24,6 +24,8 @@ internal static class LiveCardDot
     private static string OwnerPath = "";
     private static uint PreferredPid;
     private static int Diameter = 8;
+    // 是否强制“进程必须是 DSH”（沙箱/受限权限下读不到进程信息，最后一档按标题认）。
+    private static bool RequireProcess = true;
 
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
     private class TaskbarList { }
@@ -116,18 +118,33 @@ internal static class LiveCardDot
         catch (UnauthorizedAccessException) { return false; }
     }
 
+    private static int SeenWindows;
+    private static int TitleHits;
+    private static int ProcHits;
+
     private static IntPtr FindDshWindow(out uint pid, string titleFilter)
     {
         IntPtr best = IntPtr.Zero;
         uint bestPid = 0;
         long bestArea = -1;
         var owners = new Dictionary<uint, bool>();
+        SeenWindows = 0;
+        TitleHits = 0;
+        ProcHits = 0;
         EnumWindows((h, p) =>
         {
             if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
+            SeenWindows++;
             var sb = new StringBuilder(512);
             GetWindowTextW(h, sb, 512);
             if (titleFilter != null && sb.ToString().IndexOf(titleFilter, StringComparison.OrdinalIgnoreCase) < 0) return true;
+            // 排除启动脚本的黑色控制台窗口（标题如 "DeepSeek Harness.bat"），否则点会画到它头上。
+            string t = sb.ToString();
+            if (t.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ||
+                t.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
+                t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                t.IndexOf("cmd.exe", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            TitleHits++;
             uint windowPid;
             if (GetWindowThreadProcessId(h, out windowPid) == 0) return true;
             bool matches;
@@ -136,7 +153,8 @@ internal static class LiveCardDot
                 matches = IsDshProcess(windowPid);
                 owners[windowPid] = matches;
             }
-            if (!matches) return true;
+            if (RequireProcess && !matches) return true;
+            ProcHits++;
             RECT r;
             if (!GetWindowRect(h, out r)) return true;
             long area = Math.Max(0, r.R - r.L) * (long)Math.Max(0, r.B - r.T);
@@ -214,17 +232,23 @@ internal static class LiveCardDot
     // 真机定位用：每次查找窗口都把结果写一行小文件（不看日志开关），定位完可删。
     private static void WriteStatus(string result, IntPtr hwnd, uint pid)
     {
+        string line = DateTime.Now.ToString("s") + " result=" + result + " hwnd=" + hwnd + " pid=" + pid +
+            " seen=" + SeenWindows + " title=" + TitleHits + " proc=" + ProcHits +
+            " titleCfg=" + Title + " owner=" + OwnerPath + " preferred=" + PreferredPid + Environment.NewLine;
         try
         {
             string dir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DSH", "live-card");
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, "dot-status.txt"),
-                DateTime.Now.ToString("s") + " result=" + result + " hwnd=" + hwnd + " pid=" + pid +
-                " title=" + Title + " owner=" + OwnerPath + " preferred=" + PreferredPid + Environment.NewLine);
+            File.WriteAllText(Path.Combine(dir, "dot-status.txt"), line);
         }
-        catch { }
+        catch
+        {
+            // 写不进 %LOCALAPPDATA% 时退到程序目录（沙箱里也能留证据）。
+            try { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dot-status.txt"), line); }
+            catch { }
+        }
     }
 
     [STAThread]
@@ -244,17 +268,21 @@ internal static class LiveCardDot
         }
 
         uint pid;
+        // 三档查找：① 标题 + 进程；② 任意可见窗口 + 进程；③ 标题命中即可（受限权限读不到进程时用这档）。
         IntPtr hwnd = FindDshWindow(out pid, Title);
+        string how = "title+process";
         if (hwnd == IntPtr.Zero)
         {
-            // 二段：标题对不上就放宽成“只要是 DSH 进程的可见顶层窗口”。
             hwnd = FindDshWindow(out pid, null);
-            WriteStatus(hwnd != IntPtr.Zero ? "title-fallback" : "no-window", hwnd, pid);
+            how = "any+process";
         }
-        else
+        if (hwnd == IntPtr.Zero)
         {
-            WriteStatus("title-match", hwnd, pid);
+            RequireProcess = false;
+            hwnd = FindDshWindow(out pid, Title);
+            how = "title-only";
         }
+        WriteStatus(hwnd != IntPtr.Zero ? how : "no-window", hwnd, pid);
         if (hwnd == IntPtr.Zero) { Log("no DSH window"); return 2; }
 
         ITaskbarList3 taskbar;
