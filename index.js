@@ -388,7 +388,7 @@ export function apply(ctx, rawConfig) {
         if (!row.keep) return [];
         return [{ sessionId: key, phase: row.phase, toolName: row.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
       }), currentId: sid }),
-      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()], dot: { active: Boolean(dotState.proc), phase: dotState.phase, color: dotState.color, last: dotState.last, error: dotState.error } },
+      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()], dot: { active: Boolean(dotState.proc), phase: dotState.phase, color: dotState.color, last: dotState.last, error: dotState.error, exe: process.execPath, ppid: process.ppid } },
       rev: revision,
       serverNow: now,
     };

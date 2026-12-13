@@ -95,10 +95,19 @@ internal static class LiveCardDot
         {
             using (var process = Process.GetProcessById((int)pid))
             {
-                if (OwnerPath.Length == 0)
-                    return string.Equals(process.ProcessName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase);
-                var module = process.MainModule;
-                return module != null && string.Equals(module.FileName, OwnerPath, StringComparison.OrdinalIgnoreCase);
+                // 两段式：给了 owner 路径就精确比 exe；比不到（或取模块抛权限异常）再退回进程名。
+                if (OwnerPath.Length > 0)
+                {
+                    try
+                    {
+                        var module = process.MainModule;
+                        if (module != null && string.Equals(module.FileName, OwnerPath, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch (System.ComponentModel.Win32Exception) { /* 拿不到模块，继续按进程名判 */ }
+                    catch (InvalidOperationException) { /* 进程已退出 */ }
+                }
+                return string.Equals(process.ProcessName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase);
             }
         }
         catch (ArgumentException) { return false; }
@@ -107,7 +116,7 @@ internal static class LiveCardDot
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    private static IntPtr FindDshWindow(out uint pid)
+    private static IntPtr FindDshWindow(out uint pid, string titleFilter)
     {
         IntPtr best = IntPtr.Zero;
         uint bestPid = 0;
@@ -118,7 +127,7 @@ internal static class LiveCardDot
             if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
             var sb = new StringBuilder(512);
             GetWindowTextW(h, sb, 512);
-            if (sb.ToString().IndexOf(Title, StringComparison.OrdinalIgnoreCase) < 0) return true;
+            if (titleFilter != null && sb.ToString().IndexOf(titleFilter, StringComparison.OrdinalIgnoreCase) < 0) return true;
             uint windowPid;
             if (GetWindowThreadProcessId(h, out windowPid) == 0) return true;
             bool matches;
@@ -202,6 +211,22 @@ internal static class LiveCardDot
         return Color.FromArgb(255, r, g, b);
     }
 
+    // 真机定位用：每次查找窗口都把结果写一行小文件（不看日志开关），定位完可删。
+    private static void WriteStatus(string result, IntPtr hwnd, uint pid)
+    {
+        try
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DSH", "live-card");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "dot-status.txt"),
+                DateTime.Now.ToString("s") + " result=" + result + " hwnd=" + hwnd + " pid=" + pid +
+                " title=" + Title + " owner=" + OwnerPath + " preferred=" + PreferredPid + Environment.NewLine);
+        }
+        catch { }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -219,7 +244,17 @@ internal static class LiveCardDot
         }
 
         uint pid;
-        IntPtr hwnd = FindDshWindow(out pid);
+        IntPtr hwnd = FindDshWindow(out pid, Title);
+        if (hwnd == IntPtr.Zero)
+        {
+            // 二段：标题对不上就放宽成“只要是 DSH 进程的可见顶层窗口”。
+            hwnd = FindDshWindow(out pid, null);
+            WriteStatus(hwnd != IntPtr.Zero ? "title-fallback" : "no-window", hwnd, pid);
+        }
+        else
+        {
+            WriteStatus("title-match", hwnd, pid);
+        }
         if (hwnd == IntPtr.Zero) { Log("no DSH window"); return 2; }
 
         ITaskbarList3 taskbar;
