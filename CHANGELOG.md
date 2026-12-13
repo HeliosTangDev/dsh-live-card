@@ -1,0 +1,18 @@
+# CHANGELOG
+
+## 0.5.30（2026-12-13，`86dbecc`）
+
+- 任务栏状态彩点：`assets/LiveCardDot.cs`（自写 helper，`scripts/build-dot.ps1` 用系统 `csc.exe` 编成 `assets/LiveCardDot.exe`）通过 `ITaskbarList3::SetOverlayIcon` 在 DSH 任务栏按钮画点；stdin 收 `color=RRGGBB` / `clear`。
+- 颜色与卡片状态点同源（`tracker.taskbarColorFor`）：思考 `38bdf8`、执行 `f59e0b`、待审 `fb923c`、输出 `34d399`、完成 `22c55e`、异常 `f87171`；待命清点。
+- `index.js` 仅在颜色变化时下发，插件卸载先清点；新增配置 `taskbarDot`（默认 `true`）；`/snapshot` 的 `debug.dot` 给出 `{active, phase, color, last, error}`。
+- 测试：新增 `taskbarColorFor` 用例，全量 88 条 PASS；集成测试用 `DSH_LIVE_CARD_NO_DOT=1` 避免真画任务栏。
+- 边界：仅 Windows 桌面端；与 `dsh-taskbar-dot` 同时装会互相覆盖 overlay，二选一。
+
+## 0.5.29（2026-12-08，`e980271`）
+
+- `pickSelfSession` 用会话库 `retainedBy.mainView` 唯一命中认定本窗口会话（0 个或多命中返回 `null`，不乱认），轮询带 `?sessionId=` 上报；宿主只把这一条标已读。
+- 效果：在 A 页完成 A 不残留未读；在 B 页时 A 完成仍显示「完成」。
+
+## 决策记录
+
+- 2026-12-13：托盘图标**不做**。托盘由 Electron 主进程 `Tray` 持有，插件 ctx 没有托盘服务（只有 layout/locale/sessions/slots/theme/timer/uiWorkspace/workspaces）；自建托盘图标需常驻进程 + 额外一个托盘图标，收益低于成本。任务栏彩点已能反映状态。
