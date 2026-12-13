@@ -14,6 +14,8 @@ export const DEFAULT_CONFIG = {
   idleAutoMinimizeMs: 12000,
   stallThresholdMs: 30000,
   doneLingerMs: 8000,
+  // 2026-12-13：把状态色画到 Windows 任务栏图标右上角（桌面端）。
+  taskbarDot: true,
 };
 
 const VALID_VALUES = {
@@ -160,6 +162,20 @@ export function reduce(state, event) {
   next.updatedAt = now;
   next.lastEvent = e.type;
   return next;
+}
+
+// 任务栏小点颜色：与卡片状态点同源（client.cjs 的 PHASE_META.dot）。idle 返回 null = 清点。
+export const TASKBAR_DOT_COLORS = {
+  thinking: '38bdf8',
+  running_tool: 'f59e0b',
+  waiting_approval: 'fb923c',
+  streaming: '34d399',
+  done: '22c55e',
+  error: 'f87171',
+};
+export function taskbarColorFor(phase) {
+  const p = typeof phase === 'string' ? phase : 'idle';
+  return TASKBAR_DOT_COLORS[p] || null;
 }
 
 export function statusView(state, config, now) {

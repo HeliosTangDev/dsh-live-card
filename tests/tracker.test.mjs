@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_CONFIG,
@@ -16,6 +16,7 @@ import {
   othersList,
   sessionRows,
   sessionListPhase,
+  taskbarColorFor,
 } from '../tracker.js';
 
 const NOW = 1_800_000_000_000;
@@ -352,4 +353,16 @@ test('sessionListPhase: current session follows the card phase, idle rows are no
   assert.equal(freshCur.keep, false, 'current session must not be listed as soon as it finishes');
   const seenOther = sessionListPhase({ key: 's2', st: base, sid: 's1', viewedAt: NOW, config: DEFAULT_CONFIG, now: NOW });
   assert.equal(seenOther.keep, false, 'seen done of another session drops out');
+});
+
+// 2026-12-13: taskbar dot colors follow the card phase palette.
+test('taskbarColorFor: phase -> RGB, idle means clear', () => {
+  assert.equal(taskbarColorFor('thinking'), '38bdf8');
+  assert.equal(taskbarColorFor('running_tool'), 'f59e0b');
+  assert.equal(taskbarColorFor('waiting_approval'), 'fb923c');
+  assert.equal(taskbarColorFor('done'), '22c55e');
+  assert.equal(taskbarColorFor('error'), 'f87171');
+  assert.equal(taskbarColorFor('idle'), null);
+  assert.equal(taskbarColorFor(undefined), null);
+  assert.equal(taskbarColorFor('nonsense'), null);
 });

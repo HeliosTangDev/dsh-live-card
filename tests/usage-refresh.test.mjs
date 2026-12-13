@@ -1,4 +1,5 @@
-﻿import test from 'node:test';
+﻿process.env.DSH_LIVE_CARD_NO_DOT = '1';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

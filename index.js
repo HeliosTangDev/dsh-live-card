@@ -1,9 +1,12 @@
 // dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
 // 不挂任何 waterfall 钩子（tools/pre-execute 等一律不碰），不影响工具执行。
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows, sessionListPhase } from './tracker.js';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows, sessionListPhase, taskbarColorFor } from './tracker.js';
 
 export const name = 'live-card';
 export const inject = [];
@@ -60,6 +63,92 @@ export function apply(ctx, rawConfig) {
   const viewedAt = new Map();
   let lastActiveSessionId;
   const disposers = [];
+  // ── 任务栏状态点（2026-12-13）──────────────────────────────────────────────
+  // 状态色来自 tracker.taskbarColorFor（与卡片同源）。helper 是一个一次性小进程：
+  // 由我们 spawn，按行喂 color=RRGGBB / clear，插件卸载时关 stdin 让它清点退出。
+  const dotState = { proc: null, last: null, phase: null, color: null, error: null };
+  const dotExe = fileURLToPath(new URL('./assets/LiveCardDot.exe', import.meta.url));
+  const logEnabled = process.env.DSH_LIVE_CARD_LOG === '1';
+  const dotLog = (msg) => {
+    if (!logEnabled) return;
+    try {
+      const dir = join(homedir(), 'AppData', 'Local', 'DSH', 'live-card');
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(join(dir, 'host.log'), `${new Date().toISOString()} ${msg}\n`);
+    } catch {
+      /* 日志失败不影响主流程 */
+    }
+  };
+  const ensureDot = () => {
+    if (dotState.proc && !dotState.proc.killed && dotState.proc.exitCode === null) return dotState.proc;
+    if (!existsSync(dotExe)) {
+      dotState.error = 'helper-missing';
+      return null;
+    }
+    try {
+      const proc = spawn(dotExe, [
+        'title=DeepSeek Harness',
+        `owner=${process.execPath}`,
+        `preferredpid=${process.ppid}`,
+        'size=8',
+      ], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+      proc.once('error', (error) => {
+        dotState.error = String(error && error.message ? error.message : error);
+        dotLog(`helper error: ${dotState.error}`);
+        dotState.proc = null;
+      });
+      proc.once('close', (code) => {
+        if (code && code !== 0) dotState.error = `helper-exit-${code}`;
+        dotLog(`helper close code=${code}`);
+        if (dotState.proc === proc) dotState.proc = null;
+      });
+      proc.stdin?.on('error', () => { /* 退出时的 EPIPE 忽略 */ });
+      dotState.proc = proc;
+      dotState.last = null;
+      dotLog(`helper spawned pid=${proc.pid}`);
+      return proc;
+    } catch (error) {
+      dotState.error = String(error && error.message ? error.message : error);
+      return null;
+    }
+  };
+  const syncTaskbarDot = (phase) => {
+    if (process.platform !== 'win32') return;
+    // 测试/自动化里不要真去画任务栏（会改到本人的图标）：用环境变量关掉。
+    if (process.env.DSH_LIVE_CARD_NO_DOT === '1') return;
+    if (config.taskbarDot === false) {
+      closeTaskbarDot();
+      return;
+    }
+    const color = taskbarColorFor(phase);
+    const cmd = color ? `color=${color}` : 'clear';
+    if (dotState.last === cmd) return;
+    const proc = ensureDot();
+    if (!proc) return;
+    try {
+      proc.stdin.write(cmd + '\n');
+      dotState.last = cmd;
+      dotState.phase = phase;
+      dotState.color = color;
+    } catch (error) {
+      dotState.error = String(error && error.message ? error.message : error);
+      dotState.proc = null;
+    }
+  };
+  const closeTaskbarDot = () => {
+    const proc = dotState.proc;
+    dotState.proc = null;
+    dotState.last = null;
+    dotState.phase = null;
+    dotState.color = null;
+    if (!proc) return;
+    try {
+      proc.stdin.write('clear\n');
+      proc.stdin.end();
+    } catch {
+      /* 已经退出 */
+    }
+  };
   // 调试环：只存事件名/是否解析出会话/阶段，不存载荷，用来回答「插件到底收到没收到这个事件」。
   const recentEvents = [];
   const eventCounters = {};
@@ -282,7 +371,11 @@ export function apply(ctx, rawConfig) {
     return {
       config,
       sessionId: sid ?? null,
-      view: statusView(state, config, now),
+      view: (() => {
+        const v = statusView(state, config, now);
+        syncTaskbarDot(v.phase);
+        return v;
+      })(),
       usage: currentUsage(now),
       others,
       othersSummary: othersSummary(others),
@@ -295,7 +388,7 @@ export function apply(ctx, rawConfig) {
         if (!row.keep) return [];
         return [{ sessionId: key, phase: row.phase, toolName: row.toolName, updatedAt: st.updatedAt, title: readSessionTitle(key) }];
       }), currentId: sid }),
-      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()] },
+      debug: { events: recentEvents.slice(), counters: { ...eventCounters }, approvalSeen: { ...approvalSeen }, client: clientReport, clientByKind: { ...clientByKind }, sessions: [...states.keys()], dot: { active: Boolean(dotState.proc), phase: dotState.phase, color: dotState.color, last: dotState.last, error: dotState.error } },
       rev: revision,
       serverNow: now,
     };
@@ -394,6 +487,8 @@ export function apply(ctx, rawConfig) {
 
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
+      // 卸载时先把任务栏小点清掉，再释放其它监听。
+      closeTaskbarDot();
       for (const dispose of disposers) {
         try {
           dispose();

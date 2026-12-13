@@ -1,0 +1,259 @@
+// LiveCardDot — paint a coloured status dot on the DSH taskbar button.
+//
+// Derived from dsh-taskbar-dot (MIT, https://github.com/mzd1478935-art/dsh-taskbar-dot)
+// TaskbarDot.cs: window discovery + ITaskbarList3::SetOverlayIcon. Rewritten here to take
+// a colour on stdin so the dot can follow the live-card state palette.
+//
+// Protocol (managed mode): one command per line on stdin —
+//   color=RRGGBB   draw a dot of that colour
+//   clear          remove the overlay
+// EOF clears the dot and exits.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+internal static class LiveCardDot
+{
+    private static string Title = "DeepSeek Harness";
+    private static string OwnerPath = "";
+    private static uint PreferredPid;
+    private static int Diameter = 8;
+
+    [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
+    private class TaskbarList { }
+
+    [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITaskbarList3
+    {
+        void HrInit();
+        void AddTab(IntPtr hwnd);
+        void DeleteTab(IntPtr hwnd);
+        void ActivateTab(IntPtr hwnd);
+        void SetActiveAlt(IntPtr hwnd);
+        void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fullscreen);
+        void SetProgressValue(IntPtr hwnd, ulong completed, ulong total);
+        void SetProgressState(IntPtr hwnd, int flags);
+        void RegisterTab(IntPtr hwndTab, IntPtr hwndMdi);
+        void UnregisterTab(IntPtr hwndTab);
+        void SetTabOrder(IntPtr hwndTab, IntPtr insertBefore);
+        void SetTabActive(IntPtr hwndTab, IntPtr insertBefore, uint reserved);
+        void ThumbBarAddButtons(IntPtr hwnd, uint count, IntPtr buttons);
+        void ThumbBarUpdateButtons(IntPtr hwnd, uint count, IntPtr buttons);
+        void ThumbBarSetImageList(IntPtr hwnd, IntPtr imageList);
+        [PreserveSig]
+        int SetOverlayIcon(IntPtr hwnd, IntPtr icon, [MarshalAs(UnmanagedType.LPWStr)] string description);
+        void SetThumbnailTooltip(IntPtr hwnd, [MarshalAs(UnmanagedType.LPWStr)] string tip);
+        void SetThumbnailClip(IntPtr hwnd, IntPtr clip);
+    }
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint command);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint processId);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("ole32.dll")] private static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, uint ctx, ref Guid iid, out IntPtr instance);
+    private delegate bool EnumProc(IntPtr h, IntPtr p);
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+
+    private const uint GW_OWNER = 4;
+
+    private static readonly bool LogEnabled =
+        Environment.GetEnvironmentVariable("DSH_LIVE_CARD_LOG") == "1";
+
+    private static string LogPath()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DSH", "live-card", "dot.log");
+    }
+
+    private static void Log(string message)
+    {
+        if (!LogEnabled) return;
+        try
+        {
+            string path = LogPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length > 256 * 1024) info.Delete();
+            File.AppendAllText(path, DateTime.Now.ToString("s") + " " + message + Environment.NewLine);
+        }
+        catch { }
+    }
+
+    private static bool IsDshProcess(uint pid)
+    {
+        try
+        {
+            using (var process = Process.GetProcessById((int)pid))
+            {
+                if (OwnerPath.Length == 0)
+                    return string.Equals(process.ProcessName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase);
+                var module = process.MainModule;
+                return module != null && string.Equals(module.FileName, OwnerPath, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static IntPtr FindDshWindow(out uint pid)
+    {
+        IntPtr best = IntPtr.Zero;
+        uint bestPid = 0;
+        long bestArea = -1;
+        var owners = new Dictionary<uint, bool>();
+        EnumWindows((h, p) =>
+        {
+            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
+            var sb = new StringBuilder(512);
+            GetWindowTextW(h, sb, 512);
+            if (sb.ToString().IndexOf(Title, StringComparison.OrdinalIgnoreCase) < 0) return true;
+            uint windowPid;
+            if (GetWindowThreadProcessId(h, out windowPid) == 0) return true;
+            bool matches;
+            if (!owners.TryGetValue(windowPid, out matches))
+            {
+                matches = IsDshProcess(windowPid);
+                owners[windowPid] = matches;
+            }
+            if (!matches) return true;
+            RECT r;
+            if (!GetWindowRect(h, out r)) return true;
+            long area = Math.Max(0, r.R - r.L) * (long)Math.Max(0, r.B - r.T);
+            bool preferred = windowPid == PreferredPid;
+            bool bestPreferred = bestPid != 0 && bestPid == PreferredPid;
+            if ((preferred && !bestPreferred) || (preferred == bestPreferred && area > bestArea))
+            {
+                bestArea = area;
+                bestPid = windowPid;
+                best = h;
+            }
+            return true;
+        }, IntPtr.Zero);
+        pid = bestPid;
+        return best;
+    }
+
+    private static IntPtr DotIcon(Color color)
+    {
+        using (var bmp = new Bitmap(24, 24))
+        {
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var brush = new SolidBrush(color))
+                {
+                    float offset = (24f - Diameter) / 2f;
+                    g.FillEllipse(brush, offset, offset, Diameter, Diameter);
+                }
+            }
+            return bmp.GetHicon();
+        }
+    }
+
+    private static ITaskbarList3 CreateTaskbar()
+    {
+        Guid clsid = new Guid("56FDF344-FD6D-11d0-958A-006097C9A090");
+        Guid iid = new Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");
+        IntPtr pointer;
+        int hr = CoCreateInstance(ref clsid, IntPtr.Zero, 1, ref iid, out pointer);
+        if (hr != 0) throw new Exception("CoCreateInstance 0x" + hr.ToString("X8"));
+        var taskbar = (ITaskbarList3)Marshal.GetObjectForIUnknown(pointer);
+        Marshal.Release(pointer);
+        taskbar.HrInit();
+        return taskbar;
+    }
+
+    private static bool Apply(ITaskbarList3 taskbar, IntPtr hwnd, Color? color, out int hr)
+    {
+        IntPtr icon = color.HasValue ? DotIcon(color.Value) : IntPtr.Zero;
+        try
+        {
+            hr = taskbar.SetOverlayIcon(hwnd, icon, color.HasValue ? "Session status" : "");
+            return hr == 0;
+        }
+        finally
+        {
+            if (icon != IntPtr.Zero) DestroyIcon(icon);
+        }
+    }
+
+    private static Color? ParseColor(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        string s = hex.Trim().TrimStart('#');
+        if (s.Length != 6) return null;
+        int r, g, b;
+        if (!int.TryParse(s.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out r)) return null;
+        if (!int.TryParse(s.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out g)) return null;
+        if (!int.TryParse(s.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out b)) return null;
+        return Color.FromArgb(255, r, g, b);
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith("title=", StringComparison.OrdinalIgnoreCase)) Title = arg.Substring(6);
+            else if (arg.StartsWith("owner=", StringComparison.OrdinalIgnoreCase)) OwnerPath = arg.Substring(6);
+            else if (arg.StartsWith("preferredpid=", StringComparison.OrdinalIgnoreCase))
+                uint.TryParse(arg.Substring(13), out PreferredPid);
+            else if (arg.StartsWith("size=", StringComparison.OrdinalIgnoreCase))
+            {
+                int px;
+                if (int.TryParse(arg.Substring(5), out px)) Diameter = Math.Max(4, Math.Min(16, px));
+            }
+        }
+
+        uint pid;
+        IntPtr hwnd = FindDshWindow(out pid);
+        if (hwnd == IntPtr.Zero) { Log("no DSH window"); return 2; }
+
+        ITaskbarList3 taskbar;
+        try { taskbar = CreateTaskbar(); } catch (Exception e) { Log(e.Message); return 3; }
+
+        int hr;
+        var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+        try
+        {
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                string cmd = line.Trim();
+                if (cmd.Length == 0) continue;
+                if (string.Equals(cmd, "clear", StringComparison.OrdinalIgnoreCase))
+                {
+                    Apply(taskbar, hwnd, null, out hr);
+                    continue;
+                }
+                const string prefix = "color=";
+                if (cmd.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    Color? color = ParseColor(cmd.Substring(prefix.Length));
+                    bool ok = Apply(taskbar, hwnd, color, out hr);
+                    Log("color " + cmd.Substring(prefix.Length) + " ok=" + ok + " hr=" + hr);
+                }
+            }
+        }
+        catch (IOException) { }
+        finally
+        {
+            Apply(taskbar, hwnd, null, out hr);
+            Log("shutdown clear hr=" + hr);
+        }
+        return 0;
+    }
+}
