@@ -274,7 +274,8 @@ internal static class LiveCardDot
     {
         string line = DateTime.Now.ToString("s") + " result=" + result + " hwnd=" + hwnd + " pid=" + pid +
             " seen=" + SeenWindows + " title=" + TitleHits + " proc=" + ProcHits +
-            " titleCfg=" + Title + " owner=" + OwnerPath + " preferred=" + PreferredPid + Environment.NewLine;
+            " titleCfg=" + Title + " owner=" + OwnerPath + " preferred=" + PreferredPid +
+            " apply=" + LastApply + Environment.NewLine;
         try
         {
             string dir = Path.Combine(
@@ -291,6 +292,10 @@ internal static class LiveCardDot
         }
     }
 
+    private static int TestHoldSeconds;
+    private static string TestColor;
+    private static string LastApply = "";
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -305,6 +310,10 @@ internal static class LiveCardDot
                 int px;
                 if (int.TryParse(arg.Substring(5), out px)) Diameter = Math.Max(4, Math.Min(16, px));
             }
+            else if (arg.StartsWith("hold=", StringComparison.OrdinalIgnoreCase))
+                int.TryParse(arg.Substring(5), out TestHoldSeconds);
+            else if (arg.StartsWith("color=", StringComparison.OrdinalIgnoreCase))
+                TestColor = arg.Substring(6);
         }
 
         uint pid;
@@ -333,6 +342,20 @@ internal static class LiveCardDot
         WatchOwnership(Process.GetCurrentProcess().Id);
 
         int hr;
+        // 对照实验模式：hold=<秒> + color=RRGGBB，画上后等几秒自动清点退出。
+        if (TestHoldSeconds > 0)
+        {
+            Color? c = ParseColor(TestColor);
+            bool ok = Apply(taskbar, hwnd, c, out hr);
+            LastApply = "hold color=" + TestColor + " ok=" + ok + " hr=" + hr;
+            WriteStatus("hold", hwnd, pid);
+            Thread.Sleep(TestHoldSeconds * 1000);
+            Apply(taskbar, hwnd, null, out hr);
+            LastApply += " cleared hr=" + hr;
+            WriteStatus("hold-done", hwnd, pid);
+            return ok ? 0 : 1;
+        }
+
         var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         try
         {

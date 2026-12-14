@@ -74,3 +74,18 @@ test('pickSelfSession：认不出（0 个或多个 mainView）返回 null，别�
   assert.equal(pick({ a: { retainedBy: { mainView: 1 } }, b: { retainedBy: { mainView: 1 } } }), null);
   assert.equal(pick(null), null);
 });
+
+test('decideDoneChime: switching the viewed session must not ring (doneAt from another session)', () => {
+  // 会话 A：见过运行态，完成于 100 -> 响一次，基线 doneAt=100，绑会话 A
+  let st = decide({ doneList: [], view: view('running_tool', 0), viewSessionId: 'A', soundEnabled: true, state: null }).state;
+  const a = decide({ doneList: [], view: view('done', 100), viewSessionId: 'A', soundEnabled: true, state: st });
+  assert.equal(a.chime, true);
+  // 切到会话 B（B 的完成时间更早或更晚都可能）：换会话本身不能响
+  const b = decide({ doneList: [], view: view('done', 200), viewSessionId: 'B', soundEnabled: true, state: a.state });
+  assert.equal(b.chime, false, 'switch to another session must not chime');
+  assert.equal(b.state.viewSessionId, 'B');
+  // B 之后再跑一轮（先见运行态、再完成）才响
+  const runB = decide({ doneList: [], view: view('running_tool', 200), viewSessionId: 'B', soundEnabled: true, state: b.state });
+  const c = decide({ doneList: [], view: view('done', 300), viewSessionId: 'B', soundEnabled: true, state: runB.state });
+  assert.equal(c.chime, true);
+});

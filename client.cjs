@@ -288,8 +288,8 @@ window.__ModuleLoader__.load({
     // 规则：别的会话按 doneList 比时间；本会话按 view.doneAt 比时间，且要求此前见过它在跑
     //（避免页面加载时就处于 done 状态而开机响一声）。state = { seen: Map, viewDoneAt, sawActive }。
     const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'streaming', 'waiting_approval']);
-    function decideDoneChime({ doneList, view, soundEnabled, state } = {}) {
-      const st = state && state.seen instanceof Map ? state : { seen: new Map(), viewDoneAt: undefined, sawActive: false };
+    function decideDoneChime({ doneList, view, viewSessionId, soundEnabled, state } = {}) {
+      const st = state && state.seen instanceof Map ? state : { seen: new Map(), viewDoneAt: undefined, sawActive: false, viewSessionId: undefined };
       const seen = new Map(st.seen);
       let doneHit = false;
       for (const item of Array.isArray(doneList) ? doneList : []) {
@@ -300,15 +300,20 @@ window.__ModuleLoader__.load({
       }
       const v = view || {};
       const viewDoneAt = Number(v.doneAt) || 0;
-      const sawActive = Boolean(st.sawActive) || ACTIVE_PHASES.has(v.phase);
+      const sid = viewSessionId === undefined ? st.viewSessionId : viewSessionId;
+      // 切会话：doneAt 是另一个会话的，不能当“刚完成”来响。换会话只换基线，不响。
+      const sameSession = !st.viewSessionId || !sid || sid === st.viewSessionId;
+      const sawActive = sameSession ? (Boolean(st.sawActive) || ACTIVE_PHASES.has(v.phase)) : ACTIVE_PHASES.has(v.phase);
       let viewHit = false;
-      if (st.viewDoneAt === undefined) viewHit = sawActive && viewDoneAt > 0;
-      else viewHit = sawActive && viewDoneAt > st.viewDoneAt;
+      if (sameSession) {
+        if (st.viewDoneAt === undefined) viewHit = sawActive && viewDoneAt > 0;
+        else viewHit = sawActive && viewDoneAt > st.viewDoneAt;
+      }
       const chime = Boolean(soundEnabled) && (doneHit || viewHit);
       return {
         chime,
         reason: doneHit ? 'doneList' : viewHit ? 'view' : 'none',
-        state: { seen, viewDoneAt, sawActive },
+        state: { seen, viewDoneAt, sawActive, viewSessionId: sid },
       };
     }
 
@@ -386,6 +391,8 @@ window.__ModuleLoader__.load({
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
       const chimeState = useRef(null);
+      // 当前 view 属于哪个会话（宿主回显的 sessionId）；切会话时用它判断 doneAt 是不是“这个会话的”。
+      const viewSidRef = useRef(null);
       const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
@@ -450,6 +457,7 @@ window.__ModuleLoader__.load({
               const rowList = Array.isArray(resp.sessionsDetail) ? resp.sessionsDetail : [];
               // 当前会话保留在列表里（2026-12-02 选 A：行首 ▸ 标自己）；点自己那行是空操作，见行点击。
               setSessionsDetail(rowList);
+              viewSidRef.current = resp.sessionId || null;
               if (resp.sessionId) setSelfSessionId(resp.sessionId);
               setDoneList(Array.isArray(resp.doneList) ? resp.doneList : []);
               // 本地没存过偏好时，用宿主 cordis 配置播种一次（否则配置里的 soundEnabled 等是摆设）。
@@ -501,11 +509,11 @@ window.__ModuleLoader__.load({
         prevApproval.current = approval;
         if (!prefs.soundEnabled) {
           // 静音也要更新基线，否则重新打开时会补响一轮历史完成。
-          chimeState.current = decideDoneChime({ doneList, view, soundEnabled: false, state: chimeState.current }).state;
+          chimeState.current = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: false, state: chimeState.current }).state;
           return;
         }
         {
-          const decision = decideDoneChime({ doneList, view, soundEnabled: true, state: chimeState.current });
+          const decision = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: true, state: chimeState.current });
           chimeState.current = decision.state;
           if (decision.chime) {
             playChime('done');
