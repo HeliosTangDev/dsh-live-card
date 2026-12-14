@@ -1,4 +1,4 @@
-window.__ModuleLoader__.load({
+﻿window.__ModuleLoader__.load({
   id: 'dsh-live-card',
   factory(require) {
     'use strict';
@@ -19,12 +19,13 @@ window.__ModuleLoader__.load({
       thinking: { label: '思考中', dot: '#38bdf8' },
       running_tool: { label: '执行工具', dot: '#f59e0b' },
       waiting_approval: { label: '待审批', dot: '#fb923c' },
+      waiting_input: { label: '待答', dot: '#a78bfa' },
       streaming: { label: '输出中', dot: '#34d399' },
       done: { label: '已完成', dot: '#22c55e' },
       error: { label: '异常', dot: '#f87171' },
     };
     // 其他会话列表里的状态标签与颜色（排序由宿主 tracker.othersList 负责）。
-    const OTHERS_LABEL = { waiting_approval: '待审', done: '完成', thinking: '思考中', running_tool: '执行工具', streaming: '输出中' };
+    const OTHERS_LABEL = { waiting_approval: '待审', waiting_input: '待答', done: '完成', thinking: '思考中', running_tool: '执行工具', streaming: '输出中' };
     // 列表行序：标题拼音（与宿主 sessionRows 同口径）。会话库里没标题的按 id 兜底。
     const TITLE_COLLATOR = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
     const OTHERS_COLOR = { waiting_approval: '#fb923c', done: '#22c55e', thinking: '#38bdf8', running_tool: '#38bdf8', streaming: '#38bdf8' };
@@ -390,6 +391,8 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const prevPhase = useRef(null);
       const prevApproval = useRef(0);
+      // 「待答」数量基线：新冒出一个提问也要响（2026-12-14 本人遇到 ask_user_question）。
+      const prevInputCount = useRef(0);
       const chimeState = useRef(null);
       // 当前 view 属于哪个会话（宿主回显的 sessionId）；切会话时用它判断 doneAt 是不是“这个会话的”。
       const viewSidRef = useRef(null);
@@ -502,11 +505,14 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const phase = view?.phase;
         const approval = summary?.approval ?? 0;
+        const input = summary?.input ?? 0;
         // 完成用时间戳判定：done 可能在两次轮询之间被下一条事件覆盖，只看 phase 会漏掉。
         const was = prevPhase.current;
         const prevAppr = prevApproval.current;
+        const prevInput = prevInputCount.current;
         prevPhase.current = phase;
         prevApproval.current = approval;
+        prevInputCount.current = input;
         if (!prefs.soundEnabled) {
           // 静音也要更新基线，否则重新打开时会补响一轮历史完成。
           chimeState.current = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: false, state: chimeState.current }).state;
@@ -521,7 +527,7 @@ window.__ModuleLoader__.load({
           }
         }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
-        if (approval > prevAppr) {
+        if (approval > prevAppr || input > prevInput) {
           playChime('waiting_approval');
           return;
         }
@@ -532,7 +538,7 @@ window.__ModuleLoader__.load({
           playChime(isApproval ? 'waiting_approval' : 'error');
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, view?.doneAt, summary?.approval, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, view?.doneAt, summary?.approval, summary?.input, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。
@@ -739,6 +745,7 @@ window.__ModuleLoader__.load({
                 style: { ...pill(listOpen), fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 },
               },
               summary && summary.running ? h('span', { style: { color: '#38bdf8' } }, '● 运行中 ' + summary.running) : null,
+              summary && summary.input ? h('span', { style: { color: '#a78bfa' } }, '❓ 待答 ' + summary.input) : null,
               summary && summary.approval ? h('span', { style: { color: '#fb923c' } }, '⚠ 待审 ' + summary.approval) : null,
               summary && summary.done ? h('span', { style: { color: '#22c55e' } }, '✓ 完成 ' + summary.done) : null,
               !summary || !summary.total ? h('span', { style: { color: '#cbd5e1' } }, '会话 ' + listRows.length) : null)

@@ -1,4 +1,4 @@
-// dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
+﻿// dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
 // 不挂任何 waterfall 钩子（tools/pre-execute 等一律不碰），不影响工具执行。
 import { readFileSync, statSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -372,8 +372,8 @@ export function apply(ctx, rawConfig) {
       if (key === sid) continue;
       const unseenDone = st.phase === 'done' && st.updatedAt && st.updatedAt > (viewedAt.get(key) || 0);
       // 运行中的其他会话也上报，让角标能显示「运行中 N」；完成态只在未读时上报。
-      const active = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming';
-      if (st.phase === 'waiting_approval' || unseenDone || active) {
+      const active = st.phase === 'thinking' || st.phase === 'running_tool' || st.phase === 'streaming' || st.phase === 'waiting_input';
+      if (st.phase === 'waiting_approval' || st.phase === 'waiting_input' || unseenDone || active) {
         others.push({ sessionId: key, toolName: st.toolName, updatedAt: st.updatedAt, phase: st.phase });
       }
     }

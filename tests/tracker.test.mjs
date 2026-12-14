@@ -366,3 +366,23 @@ test('taskbarColorFor: phase -> RGB, idle means clear', () => {
   assert.equal(taskbarColorFor(undefined), null);
   assert.equal(taskbarColorFor('nonsense'), null);
 });
+
+// 2026-12-14: ask_user_question is a "waiting for your answer" state, needs alerting too.
+test('waiting_input: ask_user_question maps to waiting_input and is kept/active', () => {
+  const m = mapEvent('session/event', { type: 'tool/call', data: { name: 'ask_user_question' } });
+  assert.equal(m.phase, 'waiting_input');
+  assert.equal(m.toolName, 'ask_user_question');
+  const st = reduce(createState('q'), { sessionId: 'q', type: 'session/event', data: { type: 'tool/call', data: { name: 'ask_user_question' } }, now: 1000 });
+  const v = statusView(st, DEFAULT_CONFIG, 5000);
+  assert.equal(v.phase, 'waiting_input');
+  assert.equal(v.active, true);
+  assert.equal(v.toolName, 'ask_user_question');
+  const list = sessionListPhase({ key: 'other', st, sid: 'me', viewedAt: 0, config: DEFAULT_CONFIG, now: 5000 });
+  assert.equal(list.keep, true, 'waiting-for-answer session must be listed');
+  assert.equal(list.phase, 'waiting_input');
+  const sum = othersSummary([{ sessionId: 'q', phase: 'waiting_input' }]);
+  assert.equal(sum.input, 1);
+  assert.equal(sum.total, 1);
+  const after = mapEvent('session/event', { type: 'tool/result', data: {} });
+  assert.equal(after.phase, 'thinking');
+});

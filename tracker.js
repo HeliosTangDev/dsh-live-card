@@ -1,7 +1,7 @@
-// tracker.js — dsh-live-card 纯状态机（无 DOM、无宿主依赖，可直接 node 测试）
+﻿// tracker.js — dsh-live-card 纯状态机（无 DOM、无宿主依赖，可直接 node 测试）
 // 事件只读解析：认不出来就返回 null，不改状态、不抛错。
 
-export const PHASES = ['idle', 'thinking', 'running_tool', 'waiting_approval', 'streaming', 'done', 'error'];
+export const PHASES = ['idle', 'thinking', 'running_tool', 'waiting_approval', 'waiting_input', 'streaming', 'done', 'error'];
 
 export const DEFAULT_CONFIG = {
   position: 'top-right', // top-right | bottom-right
@@ -122,8 +122,12 @@ export function mapEvent(type, data) {
       if (/approval[\/.]decided/i.test(ev)) return { phase: 'running_tool' };
       if (/turn.?start|message.?start|request.?start/i.test(ev)) return { phase: 'thinking' };
       if (/tool.?call|tool.?start|tool-call/i.test(ev)) {
-        return { phase: 'running_tool', toolName: extractToolName(d) || 'tool' };
+        const name = extractToolName(d) || 'tool';
+        // ask_user_question 在等人回答：不是待审，也不是完成，单独一个状态用来提示。
+        if (/ask_user_question/i.test(name)) return { phase: 'waiting_input', toolName: name };
+        return { phase: 'running_tool', toolName: name };
       }
+      if (/tool[\\/.]result|tool.?end/i.test(ev)) return { phase: 'thinking' };
       if (/turn.?end|done|complete|finish/i.test(ev)) return { phase: 'done' };
       if (/error|fail/i.test(ev)) return { phase: 'error' };
       return null;
@@ -133,7 +137,7 @@ export function mapEvent(type, data) {
   }
 }
 
-const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'waiting_approval', 'streaming']);
+const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'waiting_approval', 'waiting_input', 'streaming']);
 
 export function reduce(state, event) {
   const e = event || {};
@@ -184,7 +188,7 @@ export function statusView(state, config, now) {
   const s = state || createState();
   const doneExpired = Boolean(s.phase === 'done' && s.updatedAt && t - s.updatedAt > c.doneLingerMs);
   const displayPhase = doneExpired ? 'idle' : s.phase;
-  const active = ['thinking', 'running_tool', 'waiting_approval', 'streaming'].includes(displayPhase);
+  const active = ['thinking', 'running_tool', 'waiting_approval', 'waiting_input', 'streaming'].includes(displayPhase);
   const endAt = active ? t : s.updatedAt || t;
   const elapsedMs = s.turnStartedAt && displayPhase !== 'idle' ? Math.max(0, endAt - s.turnStartedAt) : 0;
   const isStalled = Boolean(active && s.updatedAt && t - s.updatedAt > c.stallThresholdMs);
@@ -198,7 +202,7 @@ export function statusView(state, config, now) {
   return {
     phase: displayPhase,
     // 工具名只在「正在跑工具」或「等审批」时有意义；其余阶段留空，避免待命态残留上一个工具。
-    toolName: displayPhase === 'running_tool' || displayPhase === 'waiting_approval' ? s.toolName : null,
+    toolName: displayPhase === 'running_tool' || displayPhase === 'waiting_approval' || displayPhase === 'waiting_input' ? s.toolName : null,
     stepCount: s.stepCount,
     elapsedMs,
     isStalled,
@@ -326,8 +330,8 @@ export function sessionListPhase({ key, st, sid, viewedAt = 0, config, now } = {
     ? (s.phase === 'done' ? 'idle' : shown.phase)
     : (unseenDone ? 'done' : (s.phase === 'done' ? 'idle' : shown.phase));
   const keep = isCurrent
-    ? running || s.phase === 'waiting_approval'
-    : running || s.phase === 'waiting_approval' || unseenDone;
+    ? running || s.phase === 'waiting_approval' || s.phase === 'waiting_input'
+    : running || s.phase === 'waiting_approval' || s.phase === 'waiting_input' || unseenDone;
   return { phase, keep, toolName: shown.toolName, isCurrent };
 }
 
@@ -350,7 +354,7 @@ export function sessionRows({ list, currentId, excludeCurrent = false } = {}) {
 }
 
 // 其他会话逐条列出：待审最先，其次未读完成，最后运行中；同类按更新时间倒序。
-const OTHERS_RANK = { waiting_approval: 0, done: 1 };
+const OTHERS_RANK = { waiting_approval: 0, waiting_input: 0, done: 1 };
 function othersRank(phase) {
   if (OTHERS_RANK[phase] !== undefined) return OTHERS_RANK[phase];
   return RUNNING_PHASES.has(phase) ? 2 : 3;
@@ -378,9 +382,11 @@ export function othersSummary(others) {
   if (!Array.isArray(others) || others.length === 0) return null;
   let running = 0;
   let approval = 0;
+  let input = 0;
   let done = 0;
   let firstRunning = null;
   let firstApproval = null;
+  let firstInput = null;
   let firstDone = null;
   for (const item of others) {
     if (!item || typeof item !== 'object') continue;
@@ -389,6 +395,9 @@ export function othersSummary(others) {
     if (phase === 'waiting_approval') {
       approval += 1;
       if (!firstApproval) firstApproval = sid;
+    } else if (phase === 'waiting_input') {
+      input += 1;
+      if (!firstInput) firstInput = sid;
     } else if (phase === 'done') {
       done += 1;
       if (!firstDone) firstDone = sid;
@@ -397,16 +406,18 @@ export function othersSummary(others) {
       if (!firstRunning) firstRunning = sid;
     }
   }
-  const total = running + approval + done;
+  const total = running + approval + input + done;
   if (total === 0) return null;
-  const targetSessionId = firstApproval || firstDone || firstRunning;
+  const targetSessionId = firstApproval || firstInput || firstDone || firstRunning;
   const parts = [];
+  if (input) parts.push('待答 ' + input);
   if (approval) parts.push('待审 ' + approval);
   if (done) parts.push('完成 ' + done);
   if (running) parts.push('运行中 ' + running);
   return {
     running,
     approval,
+    input,
     done,
     total,
     targetSessionId,
