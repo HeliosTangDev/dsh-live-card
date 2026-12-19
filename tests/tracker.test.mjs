@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_CONFIG,
@@ -385,4 +385,10 @@ test('waiting_input: ask_user_question maps to waiting_input and is kept/active'
   assert.equal(sum.total, 1);
   const after = mapEvent('session/event', { type: 'tool/result', data: {} });
   assert.equal(after.phase, 'thinking');
+});
+
+test('waiting_input: session list label and taskbar color', () => {
+  const rows = sessionRows({ list: [{ sessionId: 'q', phase: 'waiting_input', toolName: 'ask_user_question', updatedAt: 5 }] });
+  assert.equal(rows[0].phaseLabel, '待答', 'waiting-for-answer row must not fall back to 待命');
+  assert.equal(taskbarColorFor('waiting_input'), 'a78bfa', 'taskbar dot should be purple while waiting for answer');
 });

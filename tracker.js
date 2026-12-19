@@ -1,4 +1,4 @@
-﻿// tracker.js — dsh-live-card 纯状态机（无 DOM、无宿主依赖，可直接 node 测试）
+// tracker.js — dsh-live-card 纯状态机（无 DOM、无宿主依赖，可直接 node 测试）
 // 事件只读解析：认不出来就返回 null，不改状态、不抛错。
 
 export const PHASES = ['idle', 'thinking', 'running_tool', 'waiting_approval', 'waiting_input', 'streaming', 'done', 'error'];
@@ -173,6 +173,7 @@ export const TASKBAR_DOT_COLORS = {
   thinking: '38bdf8',
   running_tool: 'f59e0b',
   waiting_approval: 'fb923c',
+  waiting_input: 'a78bfa',
   streaming: '34d399',
   done: '22c55e',
   error: 'f87171',
@@ -310,7 +311,7 @@ export function usageLine(usage, now) {
 // 会话列表：行序固定按标题拼音（2026-12-02 本人定：多会话只按名称排，当前会话靠客户端 ▸ 标，不顶到最前）。
 // 状态只做行内标签，不参与排序——否则一个会话从待命变待审，整列表就跳一下。
 // 标题取不到时按会话 id 兜底；中英混排按 ICU 默认（汉字在前、拉丁在后）。
-const SESSION_PHASE_LABEL = { idle: '待命', thinking: '思考中', running_tool: '执行工具', streaming: '输出中', waiting_approval: '待审批', done: '已完成', error: '异常' };
+const SESSION_PHASE_LABEL = { idle: '待命', thinking: '思考中', running_tool: '执行工具', streaming: '输出中', waiting_approval: '待审批', waiting_input: '待答', done: '已完成', error: '异常' };
 const SESSION_TITLE_COLLATOR = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
 function sessionSortKey(row) {
   return (row && (row.title || row.sessionId)) || '';

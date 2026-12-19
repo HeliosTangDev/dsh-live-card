@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.5.37（2026-12-20）
+
+- 修复：`waiting_input`（`ask_user_question` 待答）的会话列表标签回落成「待命」。补上 `tracker.js` 的 `SESSION_PHASE_LABEL` 与 `TASKBAR_DOT_COLORS`，以及 `client.cjs` 的 `OTHERS_COLOR` 与 `ACTIVE_PHASES`；列表标签/颜色、任务栏彩点、待答后完成提示音均按紫点 `#a78bfa` /「待答」处理。
+- 测试：新增待答列表标签、任务栏颜色、待答后完成响铃、待答列表颜色用例；先 RED 后 GREEN，`tracker` / `client-decide` / `client-source` 与全量测试通过。
+- 文档：README 补待答状态、角标、会话列表与提示音说明。
+
 ## 0.5.30（2026-12-13，`86dbecc`）
 
 - 任务栏状态彩点：`assets/LiveCardDot.cs`（自写 helper，`scripts/build-dot.ps1` 用系统 `csc.exe` 编成 `assets/LiveCardDot.exe`）通过 `ITaskbarList3::SetOverlayIcon` 在 DSH 任务栏按钮画点；stdin 收 `color=RRGGBB` / `clear`。

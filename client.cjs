@@ -1,4 +1,4 @@
-﻿window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: 'dsh-live-card',
   factory(require) {
     'use strict';
@@ -28,7 +28,7 @@
     const OTHERS_LABEL = { waiting_approval: '待审', waiting_input: '待答', done: '完成', thinking: '思考中', running_tool: '执行工具', streaming: '输出中' };
     // 列表行序：标题拼音（与宿主 sessionRows 同口径）。会话库里没标题的按 id 兜底。
     const TITLE_COLLATOR = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
-    const OTHERS_COLOR = { waiting_approval: '#fb923c', done: '#22c55e', thinking: '#38bdf8', running_tool: '#38bdf8', streaming: '#38bdf8' };
+    const OTHERS_COLOR = { waiting_approval: '#fb923c', waiting_input: '#a78bfa', done: '#22c55e', thinking: '#38bdf8', running_tool: '#38bdf8', streaming: '#38bdf8' };
 
     const SIZE_STYLE = {
       small: { padding: '4px 8px', fontSize: 11, maxWidth: 220 },
@@ -288,7 +288,7 @@
     // ── 纯判定：完成响铃要不要响（2026-12-04 抽出，便于单测；React effect 只调用它）──
     // 规则：别的会话按 doneList 比时间；本会话按 view.doneAt 比时间，且要求此前见过它在跑
     //（避免页面加载时就处于 done 状态而开机响一声）。state = { seen: Map, viewDoneAt, sawActive }。
-    const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'streaming', 'waiting_approval']);
+    const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'streaming', 'waiting_approval', 'waiting_input']);
     function decideDoneChime({ doneList, view, viewSessionId, soundEnabled, state } = {}) {
       const st = state && state.seen instanceof Map ? state : { seen: new Map(), viewDoneAt: undefined, sawActive: false, viewSessionId: undefined };
       const seen = new Map(st.seen);

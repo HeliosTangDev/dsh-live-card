@@ -27,6 +27,10 @@ test('client.cjs：角标用 othersSummary 计数，点开是逐条可点的 oth
   assert.match(source, /switchTo\(item\.sessionId\)/, '点行切到该会话');
 });
 
+test('client.cjs：待答在会话列表里使用紫色状态色', () => {
+  assert.match(source, /waiting_input:\s*'#a78bfa'/, '待答列表标签要有与卡片一致的紫色，不能落回灰色默认');
+});
+
 // 2026-11-29 待审不响的三个原因：默认关、只认本会话、音频上下文没 resume。
 test('client.cjs：提示音默认开启', () => {
   assert.match(source, /soundEnabled:\s*true/, '默认应开，用户可一键关');

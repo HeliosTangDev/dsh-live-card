@@ -58,6 +58,12 @@ test('decideDoneChime：静音期间完成不响，恢复声音后也不补响',
   assert.equal(back.chime, false);
 });
 
+test('decideDoneChime：待答之后完成也要响', () => {
+  const s1 = decide({ doneList: [], view: view('waiting_input', 0), soundEnabled: true, state: null });
+  const s2 = decide({ doneList: [], view: view('done', 200), soundEnabled: true, state: s1.state });
+  assert.equal(s2.chime, true, 'waiting_input is active; finishing after answering must still chime');
+});
+
 const pick = api.__pure.pickSelfSession;
 
 test('pickSelfSession：retainedBy.mainView 唯一的那个就是本窗口会话', () => {
