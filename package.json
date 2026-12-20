@@ -1,12 +1,12 @@
 {
   "name": "dsh-live-card",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "description": "极简实时状态卡片：思考/执行工具/完成/待审 + 提示音 + 形状尺寸可调（替代 dsh-live-status-hud 的重功能）",
   "license": "MIT",
   "type": "module",
   "icon": "./assets/icon.svg",
   "engines": {
-    "dsh": ">=0.2.2-0 <0.3.0-0",
+    "dsh": ">=0.2.2-0 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0",
     "node": ">=18.0.0"
   },
   "main": "./index.js",
