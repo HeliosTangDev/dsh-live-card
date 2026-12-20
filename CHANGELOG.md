@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.5.38（2026-12-20）
+
+- 适配 DSH 0.3.0：`engines.dsh` 追加 `|| >=0.3.0-rc.1 <0.4.0-0`（保留 0.2 分支）。源码层核对 `dsh_source_check.js --target 0.3.0-rc.4` 返回插件 OK、`no source-level break found`；运行代码未改。本机宿主仍是 0.2.2-rc.5，0.3 下真机加载未验证。
+
 ## 0.5.37（2026-12-20）
 
 - 修复：`waiting_input`（`ask_user_question` 待答）的会话列表标签回落成「待命」。补上 `tracker.js` 的 `SESSION_PHASE_LABEL` 与 `TASKBAR_DOT_COLORS`，以及 `client.cjs` 的 `OTHERS_COLOR` 与 `ACTIVE_PHASES`；列表标签/颜色、任务栏彩点、待答后完成提示音均按紫点 `#a78bfa` /「待答」处理。
