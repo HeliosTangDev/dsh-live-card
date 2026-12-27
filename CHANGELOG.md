@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.5.39（2026-12-27）
+
+- 适配 DSH 0.4.x：`engines.dsh` 追加 `|| >=0.4.0-rc.1 <0.5.0-0`（保留 0.2/0.3 分支）。目标版本按桌面更新器 feed 为 `0.4.0-rc.1`；`dsh_source_check.js --target 0.4.0-rc.1` 判本插件 `OK`（`symbols=0 slots=1`），另手动核对 `shell.overlay` 槽位与 `session/event` 等事件名在 0.4.0-rc.1 仍在。运行代码未改；本机宿主仍是 0.3.0-rc.5，0.4.0-rc.1 下加载与运行未验证。
+
 ## 0.5.38（2026-12-20）
 
 - 适配 DSH 0.3.0：`engines.dsh` 追加 `|| >=0.3.0-rc.1 <0.4.0-0`（保留 0.2 分支）。源码层核对 `dsh_source_check.js --target 0.3.0-rc.4` 返回插件 OK、`no source-level break found`；运行代码未改。本机宿主仍是 0.2.2-rc.5，0.3 下真机加载未验证。
