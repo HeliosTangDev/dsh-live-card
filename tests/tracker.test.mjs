@@ -46,6 +46,14 @@ test('normalizeConfig：非法值回退，未知键忽略', () => {
   assert.equal(ok.soundEnabled, true);
 });
 
+test('normalizeConfig：音量三档默认中，非法值回退', () => {
+  assert.equal(DEFAULT_CONFIG.soundVolume, 'medium');
+  assert.equal(normalizeConfig({}).soundVolume, 'medium');
+  assert.equal(normalizeConfig({ soundVolume: 'low' }).soundVolume, 'low');
+  assert.equal(normalizeConfig({ soundVolume: 'high' }).soundVolume, 'high');
+  assert.equal(normalizeConfig({ soundVolume: 'loud' }).soundVolume, 'medium');
+});
+
 test('mapEvent：审批与报错', () => {
   assert.equal(mapEvent('approval/asked', {}).phase, 'waiting_approval');
   assert.equal(mapEvent('agent/error', {}).phase, 'error');

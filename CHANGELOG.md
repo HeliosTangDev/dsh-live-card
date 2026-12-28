@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.40（2026-12-28）
+
+- 提示音新增三档音量（低/中/高）：峰值增益 `0.025`/`0.05`/`0.08`，默认中 = 原值 `0.05`；设置面板加「音量」行，「试听」按当前档发声。偏好键 `soundVolume` 存现有 `localStorage`，也可由 cordis 配置播种；缺失或非法值回退默认中，不静音。`PREFS_VERSION` 保持 2，避免升版把旧的 `soundEnabled=false` 重置。
+- 测试：`client-decide` 新增 `volumeGain` 三档与非法值回退用例，`tracker` 新增 `normalizeConfig` 音量白名单/回退用例，`client-source` 更新纯函数导出与设置面板断言；先 RED 后 GREEN，全量测试通过。
+
 ## 0.5.39（2026-12-27）
 
 - 适配 DSH 0.4.x：`engines.dsh` 追加 `|| >=0.4.0-rc.1 <0.5.0-0`（保留 0.2/0.3 分支）。目标版本按桌面更新器 feed 为 `0.4.0-rc.1`；`dsh_source_check.js --target 0.4.0-rc.1` 判本插件 `OK`（`symbols=0 slots=1`），另手动核对 `shell.overlay` 槽位与 `session/event` 等事件名在 0.4.0-rc.1 仍在。运行代码未改；本机宿主仍是 0.3.0-rc.5，0.4.0-rc.1 下加载与运行未验证。

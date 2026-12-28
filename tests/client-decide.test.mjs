@@ -18,6 +18,7 @@ const ReactStub = {
 };
 const api = registered.factory((name) => (name === 'react' ? ReactStub : {}));
 const decide = api.__pure.decideDoneChime;
+const volumeGain = api.__pure.volumeGain;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -94,4 +95,16 @@ test('decideDoneChime: switching the viewed session must not ring (doneAt from a
   const runB = decide({ doneList: [], view: view('running_tool', 200), viewSessionId: 'B', soundEnabled: true, state: b.state });
   const c = decide({ doneList: [], view: view('done', 300), viewSessionId: 'B', soundEnabled: true, state: runB.state });
   assert.equal(c.chime, true);
+});
+
+test('volumeGain：三档音量低<中<高，默认中=0.05', () => {
+  assert.equal(volumeGain('low'), 0.025);
+  assert.equal(volumeGain('medium'), 0.05);
+  assert.equal(volumeGain('high'), 0.08);
+});
+
+test('volumeGain：未知值回退默认中，不静音', () => {
+  assert.equal(volumeGain(undefined), 0.05);
+  assert.equal(volumeGain('loud'), 0.05);
+  assert.equal(volumeGain(''), 0.05);
 });

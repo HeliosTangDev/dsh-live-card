@@ -37,7 +37,7 @@ dsh plugin --profile web add D:\software\ToolsDev\dsh-live-card
 
 ## 使用
 
-- 卡片默认右下角；点整张卡打开设置：位置（右上/右下）、尺寸（小/中/大）、形状（圆角卡/胶囊/方角）、提示音开关、只响不弹、报错也响。
+- 卡片默认右下角；点整张卡打开设置：位置（右上/右下）、尺寸（小/中/大）、形状（圆角卡/胶囊/方角）、提示音开关、音量（低/中/高）、只响不弹、报错也响。
 - **多窗口/多会话**：每张卡只显示自己窗口的当前会话（当前会话 id 从 `useSessions(s => s.current)` 取；只读整棵 store 会拿不到 id，退回「最后有事件的那个会话」）。其他会话汇总成角标 `● 运行中 N`、`❓ 待答 N`、`⚠ 待审 N`、`✓ 完成 N`（**N 是该类会话个数**，为 0 不显示）；**点角标展开逐条列表**：每行显示会话标题（`displayTitle`，取不到退回 id 末 6 位）与状态，**点哪行切哪行**，切过去后该会话角标自动消失。列表排序：待审/待答 > 未读完成 > 运行中，同类按更新时间倒序。
 - 卡片分两排：**上排**「状态点 + 待命/思考中/执行工具/待答 + 工具名 + 本轮耗时 `mm:ss`」，**下排**「官方总余额 + 峰/谷」。没有余额数据时自动只留一排。
 - 工具名**只在「执行工具」「待审批」「待答」时出现**；待命、思考中、输出中、完成、异常都不显示，避免残留上一个工具。
@@ -47,11 +47,11 @@ dsh plugin --profile web add D:\software\ToolsDev\dsh-live-card
 - 余额与峰谷**不自己发请求、不读 API key**：宿主侧 `ctx.inject(['costMeter'])` 读已装 `dsh-cost-meter` 的缓存，**每 5 秒读一次**（本地内存，无网络）；每当一轮结束（刚花掉 token）再调它的 `refreshBalance()` **强制刷新一次**，节流 30 秒一次。注意：余额数字本身由 `cost-meter` 决定（它默认 `refreshMinutes=5` 才查一次接口），所以界面能 5 秒内跟上它的最新值，但值本身最快也就 5 分钟变一次。
 - 峰谷口径与 `dsh-cost-meter/lib/peak-schedule.js` 一致：峰窗按 UTC 小时比较，周末与节假日按 UTC+8 的本地日期判定；`peakEnabled=false` 或未到 `peakEffectiveAt` 时不显示。
 - 计时起点由宿主事件推断（宿主不订阅 `turn-start`，改为「从非活跃进入活跃」算新回合）；插件中途加载时起点取它看到的第一个活跃事件，会比真实起点略晚。
-- 偏好存浏览器 `localStorage`，不动 profile 配置；改 cordis.patch.yml 的 config 可设默认值。
+- 偏好存浏览器 `localStorage`，不动 profile 配置；改 cordis.patch.yml 的 config 可设默认值（含 `soundVolume`: `low` / `medium` / `high`）。
 - **待审批的识别来源**：不再等会话事件里的 `approval/asked`（实测可能不送到插件），而是和 DSH 自己一样问网关——`ctx.typertGateway.getPendingRemoteEvents()` 里出现 `{event:'approval/request', agentId:<会话>}` 就把该会话标成「待审批」，消失时回到执行中（2 秒轮询 + 每次事件后各查一次）。
 - **排查入口**：快照的 `debug.counters`（事件累计）、`debug.events`（最近 12 条非流式事件，含 `sub` 子类型）、`debug.approvalSeen`（进过待审批的次数与来源）、`debug.client`（客户端自报：`soundEnabled`、`audioState`、最近一次响铃 `{kind, ok, error}`）。
 - **最小化也能响**：客户端用**长轮询**（`?wait=20000&rev=N`）向宿主挂一个请求，状态一变立刻返回。原因：窗口隐藏时 Chromium 把 `setTimeout` 压到约 1 次/分钟，纯定时轮询在最小化时几乎发现不了新状态；网络回调不受该节流影响。
-- 「只响不弹」默认开启：完成/待审/待答/报错（可关）时只播提示音，不弹系统通知。**提示音默认开**；音频上下文是单例，`suspended` 时先 `await resume()` 再排音符（不 await 会被吞），设置面板里有「音频 <state> · 试听」可直接验证。
+- 「只响不弹」默认开启：完成/待审/待答/报错（可关）时只播提示音，不弹系统通知。**提示音默认开**；音频上下文是单例，`suspended` 时先 `await resume()` 再排音符（不 await 会被吞），设置面板里有「音频 <state> · 试听」可直接验证。**音量三档**：`soundVolume` 为 `low` / `medium` / `high`，峰值增益分别 `0.025` / `0.05` / `0.08`，默认 `medium`（原值）；设置面板「音量」行切换，试听按当前档发声，缺失或非法值回退中。
 - **生效方式**：改 `tracker.js`/`index.js`（宿主侧代码）→ 插件页把 `live-card` **关开一次**即热重载（2026-11-28 实测：重载后快照立刻返回新代码才有的字段，**不必重启桌面端**）；只改 `client.cjs` → 刷新页面即可。改 profile 依赖/`bundles` 这类启动期内容才需要重启宿主。
 
 ## 回滚

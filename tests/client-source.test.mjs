@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -226,4 +226,11 @@ test('client.cjs：箭头只指向客户端确认的当前会话', () => {
   assert.match(source, /const isSelfRow = \(item\) =>/, '箭头判定集中在 isSelfRow');
   assert.match(source, /effectiveSelfId/, '优先用窗口标题反查出的 id');
   assert.match(source, /storeKeys/, '上报 store 键名便于找 current');
+});
+
+test('client.cjs：音量三档默认中，设置面板可切换，试听沿用当前档', () => {
+  assert.match(source, /soundVolume:\s*'medium'/, '默认音量是中');
+  assert.match(source, /PREF_KEYS = \[[^\]]*soundVolume/, '宿主配置播种要带上音量');
+  assert.match(source, /label: '音量'/, '设置面板有音量项');
+  assert.match(source, /playChime\('done', prefs\.soundVolume\)/, '试听用当前音量');
 });

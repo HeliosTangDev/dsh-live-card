@@ -8,6 +8,7 @@ export const DEFAULT_CONFIG = {
   size: 'medium',        // small | medium | large
   shape: 'rounded',      // rounded | pill | square
   soundEnabled: false,
+  soundVolume: 'medium', // low | medium | high
   soundOnly: true,
   notify: 'never',       // never | done | approval | both
   hideWhenIdle: false,
@@ -22,6 +23,7 @@ const VALID_VALUES = {
   position: new Set(['top-right', 'bottom-right']),
   size: new Set(['small', 'medium', 'large']),
   shape: new Set(['rounded', 'pill', 'square']),
+  soundVolume: new Set(['low', 'medium', 'high']),
   notify: new Set(['never', 'done', 'approval', 'both']),
 };
 

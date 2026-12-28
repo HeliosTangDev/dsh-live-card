@@ -45,11 +45,18 @@ window.__ModuleLoader__.load({
       size: 'medium',
       shape: 'rounded',
       soundEnabled: true,
+      soundVolume: 'medium',
       soundOnly: true,
       notify: 'never',
       soundOnError: false,
       listWidth: 240,
     };
+
+    const SOUND_VOLUME_GAIN = { low: 0.025, medium: 0.05, high: 0.08 };
+    // 三档提示音音量；缺失或非法值回退默认中（0.05），不静音。
+    function volumeGain(volume) {
+      return Object.prototype.hasOwnProperty.call(SOUND_VOLUME_GAIN, volume) ? SOUND_VOLUME_GAIN[volume] : SOUND_VOLUME_GAIN.medium;
+    }
 
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -117,7 +124,7 @@ window.__ModuleLoader__.load({
     }
 
     // 宿主 cordis 配置里与显示/提示音同名的键，本地没存偏好时用它播种。
-    const PREF_KEYS = ['position', 'size', 'shape', 'soundEnabled', 'soundOnly', 'soundOnError', 'notify'];
+    const PREF_KEYS = ['position', 'size', 'shape', 'soundEnabled', 'soundVolume', 'soundOnly', 'soundOnError', 'notify'];
     function pickPrefs(config) {
       const out = {};
       if (!config || typeof config !== 'object') return out;
@@ -140,7 +147,7 @@ window.__ModuleLoader__.load({
     const chimeCounts = {};
     const lastChimeAt = {};
     // 冷启动时音频上下文是 suspended，必须等 resume() 兑现后再排音符，否则那一声会被吞掉。
-    async function playChime(kind) {
+    async function playChime(kind, volume) {
       const nowMs = Date.now();
       if (lastChimeAt[kind] && nowMs - lastChimeAt[kind] < CHIME_DEDUPE_MS) return;
       lastChimeAt[kind] = nowMs;
@@ -169,6 +176,7 @@ window.__ModuleLoader__.load({
           }
         }
         const notes = kind === 'waiting_approval' ? [660, 880] : kind === 'error' ? [330, 220] : [523, 784];
+        const peakGain = volumeGain(volume);
         notes.forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -176,7 +184,7 @@ window.__ModuleLoader__.load({
           osc.frequency.value = freq;
           const t0 = ctx.currentTime + idx * 0.12;
           gain.gain.setValueAtTime(0.0001, t0);
-          gain.gain.exponentialRampToValueAtTime(0.05, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(peakGain, t0 + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
           osc.connect(gain);
           gain.connect(ctx.destination);
@@ -522,23 +530,23 @@ window.__ModuleLoader__.load({
           const decision = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: true, state: chimeState.current });
           chimeState.current = decision.state;
           if (decision.chime) {
-            playChime('done');
+            playChime('done', prefs.soundVolume);
             return;
           }
         }
         // 其他会话新冒出待审：本窗口也要响（原先只认本会话阶段，所以只出角标不出声）。
         if (approval > prevAppr || input > prevInput) {
-          playChime('waiting_approval');
+          playChime('waiting_approval', prefs.soundVolume);
           return;
         }
         if (!phase || phase === was) return;
         const isApproval = phase === 'waiting_approval';
         const isError = phase === 'error' && prefs.soundOnError;
         if (isApproval || isError) {
-          playChime(isApproval ? 'waiting_approval' : 'error');
+          playChime(isApproval ? 'waiting_approval' : 'error', prefs.soundVolume);
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, view?.doneAt, summary?.approval, summary?.input, doneKey, prefs.soundEnabled, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, view?.doneAt, summary?.approval, summary?.input, doneKey, prefs.soundEnabled, prefs.soundVolume, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。
@@ -722,6 +730,11 @@ window.__ModuleLoader__.load({
                 h(SettingsRow, { label: '提示音' },
                   h('button', { type: 'button', onClick: () => setPref({ soundEnabled: !prefs.soundEnabled }), style: pill(prefs.soundEnabled) }, prefs.soundEnabled ? '开' : '关'),
                 ),
+                h(SettingsRow, { label: '音量' },
+                  [['low', '低'], ['medium', '中'], ['high', '高']].map(([k, text]) =>
+                    h('button', { key: k, type: 'button', onClick: () => setPref({ soundVolume: k }), style: pill(prefs.soundVolume === k) }, text),
+                  ),
+                ),
                 h(SettingsRow, { label: '只响不弹' },
                   h('button', { type: 'button', onClick: () => setPref({ soundOnly: !prefs.soundOnly }), style: pill(prefs.soundOnly) }, prefs.soundOnly ? '仅声音' : '可弹通知'),
                 ),
@@ -731,7 +744,7 @@ window.__ModuleLoader__.load({
                 h(SettingsRow, { label: '音频 ' + audioStateLabel() },
                   h('button', {
                     type: 'button',
-                    onClick: () => { primeAudio(); void playChime('done'); },
+                    onClick: () => { primeAudio(); void playChime('done', prefs.soundVolume); },
                     style: pill(false),
                   }, '试听'),
                 ),
@@ -821,6 +834,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain } };
   },
 });
