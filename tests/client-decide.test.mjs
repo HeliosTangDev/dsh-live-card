@@ -26,6 +26,7 @@ const usageMetrics = api.__pure.usageMetrics;
 const peakBadge = api.__pure.peakBadge;
 const draftSessionIds = api.__pure.draftSessionIds;
 const mergeDraftRows = api.__pure.mergeDraftRows;
+const liveElapsedMs = api.__pure.liveElapsedMs;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -230,6 +231,16 @@ test('mergeDraftRows：已有行加标记、缺行补草稿行、当前会话不
   const missingTitle = mergeDraftRows([], ['session-x'], null, () => null);
   assert.equal(missingTitle.length, 1);
   assert.equal(missingTitle[0].title, null);
+});
+
+test('liveElapsedMs：活跃时按快照锚点本地补差值，非活跃冻结，回拨不倒退', () => {
+  assert.equal(liveElapsedMs({ active: true, elapsedMs: 5000 }, { active: true, at: 1000 }, 4250), 8250);
+  assert.equal(liveElapsedMs({ active: false, elapsedMs: 9000 }, { active: true, at: 1000 }, 9999), 9000);
+  assert.equal(liveElapsedMs({ active: true, elapsedMs: 5000 }, null, 9999), 5000, '无锚点用快照值');
+  assert.equal(liveElapsedMs({ active: true, elapsedMs: 5000 }, { active: false, at: 1000 }, 9999), 5000, '非活跃锚点不补');
+  assert.equal(liveElapsedMs({ active: true, elapsedMs: 5000 }, { active: true, at: 2000 }, 1500), 5000, '本地时间回拨不倒退');
+  assert.equal(liveElapsedMs(null), 0);
+  assert.equal(liveElapsedMs({ active: true, elapsedMs: 'x' }, { active: true, at: 1000 }, 2000), 1000);
 });
 
 test('usageCaption/usageMetrics：官方余额标「余额」，套餐/自定义用来源名，数值取 metrics', () => {

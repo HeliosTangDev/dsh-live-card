@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -276,4 +276,11 @@ test('client.cjs：非当前会话有文字草稿时在会话列表标「✎ 草
   assert.match(source, /setInterval\(refreshDrafts, 1000\)/, '每秒重扫');
   assert.match(source, /addEventListener\('storage', refreshDrafts\)/, '跨窗口更新重扫');
   assert.match(source, /item\.draftOnly/, '草稿行样式');
+});
+
+test('client.cjs：耗时用快照锚点 + 本地 250ms tick 平滑走秒', () => {
+  assert.match(source, /function liveElapsedMs\(view, anchor, now\)/, '补差值逻辑抽纯函数');
+  assert.match(source, /elapsedAnchor\.current = \{ active: Boolean\(resp\.view\.active\), at: Date\.now\(\) \}/, '每次快照写锚点');
+  assert.match(source, /setInterval\(\(\) => setElapsedTick\(\(n\) => n \+ 1\), 250\)/, '活跃时 250ms 重算');
+  assert.match(source, /formatDuration\(liveElapsedMs\(v, elapsedAnchor\.current, Date\.now\(\)\)\)/, '显示用本地插值');
 });

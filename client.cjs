@@ -156,6 +156,19 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    // 耗时本地平滑（2026-12-30 本人选 A）：活跃时显示 = 快照 elapsedMs + 距上次快照的本地时间；
+    // 非活跃（完成/待命/异常）直接冻结为快照值；无锚点或时间回拨不倒退。
+    function liveElapsedMs(view, anchor, now) {
+      if (!view) return 0;
+      const n = Number(view.elapsedMs);
+      const base = Number.isFinite(n) ? n : 0;
+      if (!view.active) return base;
+      const at = anchor && anchor.active === true && Number.isFinite(anchor.at) ? anchor.at : null;
+      if (at === null) return base;
+      const t = Number.isFinite(now) ? now : Date.now();
+      return base + Math.max(0, t - at);
+    }
+
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor((ms || 0) / 1000));
       const m = Math.floor(total / 60);
@@ -480,6 +493,7 @@ window.__ModuleLoader__.load({
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
       const [draftIds, setDraftIds] = useState([]);
+      const [, setElapsedTick] = useState(0);
       // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
@@ -513,6 +527,7 @@ window.__ModuleLoader__.load({
       const chimeState = useRef(null);
       // 当前 view 属于哪个会话（宿主回显的 sessionId）；切会话时用它判断 doneAt 是不是“这个会话的”。
       const viewSidRef = useRef(null);
+      const elapsedAnchor = useRef({ active: false, at: 0 });
       const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
       const othersKey = othersList.map((o) => o.sessionId + ':' + o.phase).join(',');
       const prefsSeeded = useRef(false);
@@ -535,6 +550,13 @@ window.__ModuleLoader__.load({
           try { window.removeEventListener('storage', refreshDrafts); } catch {}
         };
       }, [activeId, effectiveSelfId]);
+
+      // 耗时每 250ms 触发一次重算（只在活跃阶段开定时器），新快照到达时以 resp.view 校准锚点。
+      useEffect(() => {
+        if (!view || !view.active) return undefined;
+        const timer = setInterval(() => setElapsedTick((n) => n + 1), 250);
+        return () => clearInterval(timer);
+      }, [view && view.active]);
 
       useEffect(() => {
         reportClient({
@@ -589,7 +611,10 @@ window.__ModuleLoader__.load({
                 reportedLoad.current = true;
                 reportClient({ event: 'load', soundEnabled: readPrefs().soundEnabled, prefsSource: prefsSource, audioState: audioStateLabel() });
               }
-              if (resp.view) setView(resp.view);
+              if (resp.view) {
+                setView(resp.view);
+                elapsedAnchor.current = { active: Boolean(resp.view.active), at: Date.now() };
+              }
               setUsage(resp.usage && typeof resp.usage === 'object' ? resp.usage : null);
               setSummary(resp.othersSummary && typeof resp.othersSummary === 'object' ? resp.othersSummary : null);
               setOthersList(Array.isArray(resp.othersList) ? resp.othersList : []);
@@ -864,7 +889,7 @@ window.__ModuleLoader__.load({
                     'span',
                     { style: { display: 'inline-flex', alignItems: 'baseline', gap: 4, flexShrink: 0, marginLeft: 'auto', whiteSpace: 'nowrap' } },
                     h('span', { style: { fontSize: Math.max(10, size.fontSize - 2), color: '#94a3b8' } }, '耗时'),
-                    h('span', { style: { fontSize: size.fontSize - 1, fontWeight: 600, color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' } }, formatDuration(v.elapsedMs)),
+                    h('span', { style: { fontSize: size.fontSize - 1, fontWeight: 600, color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' } }, formatDuration(liveElapsedMs(v, elapsedAnchor.current, Date.now()))),
                   ),
                 ),
                 secondRow,
@@ -1037,6 +1062,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs } };
   },
 });

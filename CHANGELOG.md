@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.46（2026-12-30）
+
+- 耗时显示平滑（本人选 A）：宿主快照只做校准；客户端新增 `liveElapsedMs(view, anchor, now)`，活跃时显示 = 快照 `elapsedMs` + 距上次快照的本地时间，`view.active` 期间每 250ms 触发一次重算，`resp.view` 到达时写 `elapsedAnchor.current = {active, at: Date.now()}` 校准；完成/待命/异常冻结为快照值，无锚点或本地时间回拨不倒退。只改 `client.cjs` 与测试，不动轮询协议/宿主快照。
+- 测试：`client-decide` 新增 1 条 `liveElapsedMs` 用例、`client-source` 新增 1 条源码约束并更新 `__pure` 导出断言；全量 120 条 PASS（client-decide 21、client-source 45、session-order 4、tracker 33、usage-refresh 17），`node --check` 通过；真机重载待确认。
+
 ## 0.5.45（2026-12-30）
 
 - 余额底排来源行对齐调整：每类来源仍一行一个浅底圆角框，但框等宽拉齐；来源名/「余额」靠左，具体数值整组靠右（`justifyContent: 'space-between'` + 右组 `marginLeft: 'auto'`），中间至少 18px 间距；标签层级、数值加粗、`峰`/`谷` 单字不变。
