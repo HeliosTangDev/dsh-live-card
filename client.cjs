@@ -73,6 +73,30 @@ window.__ModuleLoader__.load({
       return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
     }
 
+    // 来源块标签：官方余额统一叫「余额」，其余用来源自己的名字；没有就留空。
+    function usageCaption(source) {
+      if (!source || typeof source !== 'object') return '';
+      if (source.kind === 'official') return '余额';
+      return typeof source.label === 'string' && source.label.trim() ? source.label.trim() : '';
+    }
+
+    // 只认结构化的 metrics（[{label,value}]）；旧快照没有就退回原 text。
+    function usageMetrics(source) {
+      if (!source || !Array.isArray(source.metrics)) return [];
+      const out = [];
+      for (const m of source.metrics) {
+        if (!m || typeof m !== 'object') continue;
+        if (typeof m.value !== 'string' || !m.value.trim()) continue;
+        out.push({ label: typeof m.label === 'string' ? m.label : '', value: m.value });
+      }
+      return out;
+    }
+
+    // 峰谷保留本人定的单字「峰/谷」，只去空白，不改字；空值返回空串。
+    function peakBadge(peak) {
+      return peak && typeof peak.label === 'string' ? peak.label.trim() : '';
+    }
+
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor((ms || 0) / 1000));
       const m = Math.floor(total / 60);
@@ -606,26 +630,67 @@ window.__ModuleLoader__.load({
           ? [{ id: 'balance', kind: 'official', label: '官方余额', text: legacyBalanceText, title: line.balance.title || '' }]
           : [];
       const visibleSources = visibleUsageSources(sourcesAll, prefs.usageHidden);
-      const peakText = line && line.peak ? line.peak.label + (line.peak.nextText ? ' ' + line.peak.nextText : '') : '';
       const peakColor = usage && usage.peak && usage.peak.phase === 'peak' ? PEAK_COLOR.peak : PEAK_COLOR.offPeak;
-      // 峰谷是 DeepSeek 官方计价时段，只在官方余额这一来源可见时显示；订阅用户不显示它。
-      const showPeak = Boolean(peakText) && visibleSources.some((s) => s.kind === 'official');
-      const secondRow = visibleSources.length || showPeak
+      // 一类来源一行、每行一个框（2026-12-30 本人定）：框竖着排；来源名弱色小标签，数值加粗；
+      // 峰/谷保留本人设的单字，只跟随官方余额框显示。
+      const captionSize = Math.max(10, size.fontSize - 2);
+      const renderUsageLine = (s) => {
+        const official = s.kind === 'official';
+        const metrics = usageMetrics(s);
+        const caption = metrics.length ? usageCaption(s) : '';
+        const badge = official ? peakBadge(line && line.peak) : '';
+        const content = [];
+        if (metrics.length) {
+          if (caption) content.push(h('span', { key: 'caption', style: { fontSize: captionSize, color: '#94a3b8' } }, caption));
+          for (let i = 0; i < metrics.length; i += 1) {
+            const m = metrics[i];
+            content.push(h('span', { key: 'm' + i, style: { display: 'inline-flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' } },
+              m.label ? h('span', { style: { fontSize: captionSize, color: '#94a3b8' } }, m.label) : null,
+              h('span', { style: { fontWeight: 650, color: '#f8fafc', fontVariantNumeric: 'tabular-nums' } }, m.value),
+            ));
+          }
+        } else {
+          content.push(h('span', { key: 'text', style: { color: '#cbd5e1', fontWeight: 500 } }, s.text));
+        }
+        if (badge) content.push(h('span', { key: 'peak', title: line && line.peak ? line.peak.title : '', style: { fontSize: captionSize, fontWeight: 700, color: peakColor } }, badge));
+        return h(
+          'span',
+          {
+            key: s.id,
+            title: s.title || '',
+            style: {
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
+              columnGap: 6,
+              rowGap: 2,
+              maxWidth: '100%',
+              padding: '3px 8px',
+              borderRadius: 8,
+              background: 'rgba(148,163,184,0.10)',
+              border: '1px solid rgba(148,163,184,0.16)',
+              fontSize: size.fontSize - 1,
+              lineHeight: 1.35,
+            },
+          },
+          content,
+        );
+      };
+      const secondRow = visibleSources.length
         ? h(
             'div',
             {
               style: {
                 display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
-                marginTop: 4,
-                paddingTop: 3,
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+                marginTop: 5,
+                paddingTop: 4,
                 borderTop: '1px solid rgba(148,163,184,0.18)',
               },
             },
-            visibleSources.map((s) => h('span', { key: s.id, title: s.title || '', style: { fontSize: size.fontSize - 1, color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' } }, s.text)),
-            showPeak ? h('span', { title: line.peak ? line.peak.title : '', style: { fontSize: size.fontSize - 1, fontWeight: 700, color: peakColor, fontVariantNumeric: 'tabular-nums', marginLeft: 'auto' } }, peakText) : null,
+            visibleSources.map(renderUsageLine),
           )
         : null;
 
@@ -713,7 +778,12 @@ window.__ModuleLoader__.load({
                   }),
                   h('span', { style: { fontSize: size.fontSize - 1, fontWeight: 600, color: meta.dot, flexShrink: 0 } }, meta.label),
                   v.toolName ? h('span', { style: { fontSize: size.fontSize, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: size.maxWidth * 0.45 } }, v.toolName) : null,
-                  h('span', { style: { fontSize: size.fontSize - 1, color: '#94a3b8', fontVariantNumeric: 'tabular-nums', flexShrink: 0, marginLeft: 'auto' } }, formatDuration(v.elapsedMs)),
+                  h(
+                    'span',
+                    { style: { display: 'inline-flex', alignItems: 'baseline', gap: 4, flexShrink: 0, marginLeft: 'auto', whiteSpace: 'nowrap' } },
+                    h('span', { style: { fontSize: Math.max(10, size.fontSize - 2), color: '#94a3b8' } }, '耗时'),
+                    h('span', { style: { fontSize: size.fontSize - 1, fontWeight: 600, color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' } }, formatDuration(v.elapsedMs)),
+                  ),
                 ),
                 secondRow,
               ),
@@ -882,6 +952,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge } };
   },
 });

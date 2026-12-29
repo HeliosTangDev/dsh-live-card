@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -246,4 +246,17 @@ test('client.cjs：底部按显示开关过滤多个额度来源；峰谷只在�
   assert.match(source, /visibleUsageSources\(/, '渲染用纯函数过滤');
   assert.match(source, /toggleUsageHidden\(/, '点击切换隐藏列表');
   assert.match(source, /kind === 'official'/, '峰谷只在官方余额来源可见时显示');
+});
+
+test('client.cjs：一类来源一行并各有一个框 + 关键信息标注（余额/耗时/单字峰谷）', () => {
+  assert.match(source, /function usageCaption\(/, '来源标签抽纯函数');
+  assert.match(source, /function usageMetrics\(/, '数值取结构化 metrics');
+  assert.match(source, /function peakBadge\(/, '峰谷价标签抽纯函数');
+  assert.match(source, /'耗时'/, '计时前有「耗时」标签');
+  assert.match(source, /usageCaption\(s\)/, '来源块使用标签');
+  assert.match(source, /visibleSources\.map\(renderUsageLine\)/, '每个来源一个独立框，一行一个');
+  assert.match(source, /flexDirection: 'column'/, '来源框竖着排');
+  assert.match(source, /alignItems: 'flex-start'/, '来源框靠左、不拉满');
+  assert.match(source, /borderRadius: 8/, '每个来源有圆角框');
+  assert.match(source, /peakBadge\(line && line\.peak\)/, '单字峰谷随官方余额块显示');
 });

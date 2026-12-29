@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 0.5.43（2026-12-30）
+
+- 余额底排改版（本人定）：每个额度来源单独一行、每行一个浅底圆角框（框竖着排、靠左不拉满，来源之间不串行）；来源名用弱色小标签、数值加粗。官方余额框显示为「余额 ¥xx.xx」，`峰`/`谷` 保持本人设定的单字（不加「价」），只跟随官方余额框显示；套餐框显示为「MiniMax 5h 62% 周 90%」（去掉重复「剩」字，指标名弱色、数值亮色）；自定义 API 余额同。
+- 上排计时前加「耗时」标签，数值加粗；计时逻辑未改。
+- `tracker.js`：`usageSources` 每个来源新增 `metrics` 数组（`{label,value}`；官方余额/自定义余额/积分只有值，label 为空；剩余百分数只留 `62%` 这种纯数值），原 `text`/`label`/`kind`/`title` 保留兼容；新增 `windowMetric` 纯函数。
+- `client.cjs`：新增 `usageCaption`/`usageMetrics`/`peakBadge` 纯函数并导出到 `__pure`；来源行没有 `metrics`（旧宿主/旧快照）时退回原 `text`。
+- 测试：`tracker` 新增 1 条并扩展现有多来源用例、`client-decide` 新增 2 条、`client-source` 更新纯函数导出并新增 1 条渲染约束；先 RED 后 GREEN，全量 115 条 PASS（client-decide 18、client-source 43、session-order 4、tracker 33、usage-refresh 17）。真机重载后的截图待本人确认。
+
 ## 0.5.42（2026-12-30）
 
 - 修复误报「异常」：`tracker.mapEvent` 的 `session/event` 分支忽略 `plugin:*` 事件（如 `plugin:timeline/failure`），不再被 `/error|fail/i` 兜底判成 `phase:"error"`；`turn/end` 完成和真实 `agent/error` 仍照常生效。会话日志 2026-12-30 01:13:21、01:14:50 两次 `plugin:timeline/failure` 是后台摘要失败，不是会话异常。

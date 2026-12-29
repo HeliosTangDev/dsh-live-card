@@ -334,6 +334,17 @@ function windowRemaining(w) {
   return null;
 }
 
+// 结构化展示用：窗口数值去掉「剩」字，只留 62% / ∞；标签由客户端另行排版（2026-12-30）。
+function windowMetric(w) {
+  if (!w || typeof w !== 'object') return null;
+  if (w.unlimited === true) return '∞';
+  if (typeof w.percent === 'number' && Number.isFinite(w.percent) && w.percent >= 0 && w.percent <= 100) {
+    return Math.round(100 - w.percent) + '%';
+  }
+  if (typeof w.text === 'string' && w.text.trim()) return w.text.trim().replace(/^剩\s*/, '');
+  return null;
+}
+
 function windowDetail(label, w) {
   if (w && w.unlimited === true) return label + ' 不限量';
   if (w && typeof w.percent === 'number' && Number.isFinite(w.percent)) {
@@ -351,6 +362,7 @@ function codingPlanSource(providerId, entry) {
   const label = COST_PLAN_LABELS[providerId] || providerId;
   const parts = [];
   const details = [];
+  const metrics = [];
   for (const key of Object.keys(wins)) {
     const w = wins[key];
     const remain = windowRemaining(w);
@@ -358,9 +370,11 @@ function codingPlanSource(providerId, entry) {
     const wLabel = PLAN_WINDOW_LABELS[key] || key;
     parts.push(wLabel + ' ' + remain);
     details.push(windowDetail(wLabel, w));
+    const metric = windowMetric(w);
+    if (metric) metrics.push({ label: wLabel, value: metric });
   }
   if (parts.length === 0) return null;
-  return { id: 'plan:' + providerId, kind: 'plan', label, text: label + ' ' + parts.join(' '), title: label + ' 套餐 · ' + details.join(' · ') };
+  return { id: 'plan:' + providerId, kind: 'plan', label, text: label + ' ' + parts.join(' '), title: label + ' 套餐 · ' + details.join(' · '), metrics };
 }
 
 function goQuotaSource(entry) {
@@ -369,15 +383,18 @@ function goQuotaSource(entry) {
   if (e.status && e.status !== 'ok' && e.status !== 'stale') return null;
   const parts = [];
   const details = [];
+  const metrics = [];
   for (const [key, label] of [['rolling', '5h'], ['weekly', '周'], ['monthly', '月']]) {
     const w = e[key];
     const remain = windowRemaining(w);
     if (!remain) continue;
     parts.push(label + ' ' + remain);
     details.push(windowDetail(label, w));
+    const metric = windowMetric(w);
+    if (metric) metrics.push({ label: label, value: metric });
   }
   if (parts.length === 0) return null;
-  return { id: 'go', kind: 'plan', label: 'OpenCode Go', text: 'OpenCode Go ' + parts.join(' '), title: 'OpenCode Go 套餐 · ' + details.join(' · ') };
+  return { id: 'go', kind: 'plan', label: 'OpenCode Go', text: 'OpenCode Go ' + parts.join(' '), title: 'OpenCode Go 套餐 · ' + details.join(' · '), metrics };
 }
 
 function gatewayQuotaSources(list) {
@@ -397,12 +414,15 @@ function gatewayQuotaSources(list) {
       const wins = Array.isArray(a.windows) ? a.windows : [];
       const parts = [];
       const details = [];
+      const metrics = [];
       for (const w of wins) {
         const remain = windowRemaining(w);
         if (!remain) continue;
         const wLabel = typeof w?.label === 'string' && w.label.trim() ? w.label.trim() : (w?.id || '额度');
         parts.push(wLabel + ' ' + remain);
         details.push(windowDetail(wLabel, w));
+        const metric = windowMetric(w);
+        if (metric) metrics.push({ label: wLabel, value: metric });
       }
       // 有些订阅账号只报积分（例如 credits 余额），没有百分比窗口。
       if (parts.length === 0) {
@@ -411,10 +431,12 @@ function gatewayQuotaSources(list) {
           if (credits.unlimited === true) {
             parts.push('∞');
             details.push('积分不限量');
+            metrics.push({ label: '', value: '∞' });
           } else if (typeof credits.remaining === 'number' && Number.isFinite(credits.remaining)) {
             const amount = moneyAmount(credits.remaining, typeof credits.unit === 'string' ? credits.unit : '');
             parts.push(amount);
             details.push('剩余 ' + amount);
+            metrics.push({ label: '', value: amount });
           }
         }
       }
@@ -427,6 +449,7 @@ function gatewayQuotaSources(list) {
         label,
         text: label + ' ' + parts.join(' '),
         title: label + ' 订阅额度 · ' + details.join(' · '),
+        metrics,
       });
     });
   });
@@ -442,12 +465,14 @@ function customBalanceSources(list) {
     const label = typeof e.label === 'string' && e.label.trim() ? e.label.trim() : '自定义余额';
     const unit = typeof e.unit === 'string' ? e.unit : '';
     const idx = e.index !== undefined && e.index !== null && Number.isFinite(Number(e.index)) ? String(e.index) : String(i);
+    const amount = moneyAmount(e.remaining, unit);
     out.push({
       id: 'custom:' + idx,
       kind: 'api',
       label,
-      text: label + ' ' + moneyAmount(e.remaining, unit),
+      text: label + ' ' + amount,
       title: label + ' API 余额' + (unit ? '（' + unit + '）' : ''),
+      metrics: [{ label: '', value: amount }],
     });
   });
   return out;
@@ -461,7 +486,8 @@ export function usageSources(state) {
     const rawBalance = usageRecord(state.balance);
     if (rawBalance && rawBalance.status === 'ok' && typeof rawBalance.totalBalance === 'number' && Number.isFinite(rawBalance.totalBalance)) {
       const unit = typeof rawBalance.currency === 'string' ? rawBalance.currency : '';
-      out.push({ id: 'balance', kind: 'official', label: '官方余额', text: '官方 ' + moneyAmount(rawBalance.totalBalance, unit), title: '官方总余额' });
+      const value = moneyAmount(rawBalance.totalBalance, unit);
+      out.push({ id: 'balance', kind: 'official', label: '官方余额', text: '官方 ' + value, title: '官方总余额', metrics: [{ label: '', value }] });
     }
     const plans = usageRecord(state.codingPlans);
     if (plans) {

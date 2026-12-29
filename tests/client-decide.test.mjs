@@ -21,6 +21,9 @@ const decide = api.__pure.decideDoneChime;
 const volumeGain = api.__pure.volumeGain;
 const visibleUsageSources = api.__pure.visibleUsageSources;
 const toggleUsageHidden = api.__pure.toggleUsageHidden;
+const usageCaption = api.__pure.usageCaption;
+const usageMetrics = api.__pure.usageMetrics;
+const peakBadge = api.__pure.peakBadge;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -185,4 +188,22 @@ test('toggleUsageHidden：点一次隐藏、再点恢复，不重复、不改原
   assert.deepEqual(toggleUsageHidden(b, 'plan:minimax'), ['balance']);
   assert.deepEqual(toggleUsageHidden(toggleUsageHidden([], 'x'), 'x'), []);
   assert.deepEqual(toggleUsageHidden('bad', 'x'), ['x']);
+});
+
+test('usageCaption/usageMetrics：官方余额标「余额」，套餐/自定义用来源名，数值取 metrics', () => {
+  assert.equal(usageCaption({ kind: 'official', label: '官方余额' }), '余额');
+  assert.equal(usageCaption({ kind: 'plan', label: 'MiniMax' }), 'MiniMax');
+  assert.equal(usageCaption({ kind: 'api', label: 'SomeAPI' }), 'SomeAPI');
+  assert.equal(usageCaption(null), '');
+  const ms = usageMetrics({ metrics: [{ label: '5h', value: '100%' }, { label: '周', value: '41%' }, { label: 'x' }, null] });
+  assert.deepEqual(ms, [{ label: '5h', value: '100%' }, { label: '周', value: '41%' }]);
+  assert.deepEqual(usageMetrics({ text: 'MiniMax 5h 剩100%' }), [], '没有 metrics 时退回纯文本，不瞎拆');
+  assert.deepEqual(usageMetrics(null), []);
+});
+
+test('peakBadge：保留本人设定的单字「峰/谷」，空值不显示', () => {
+  assert.equal(peakBadge({ label: '谷' }), '谷');
+  assert.equal(peakBadge({ label: '峰' }), '峰');
+  assert.equal(peakBadge(null), '');
+  assert.equal(peakBadge({ label: '' }), '');
 });
