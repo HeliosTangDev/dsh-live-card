@@ -711,7 +711,7 @@ window.__ModuleLoader__.load({
           : [];
       const visibleSources = visibleUsageSources(sourcesAll, prefs.usageHidden);
       const peakColor = usage && usage.peak && usage.peak.phase === 'peak' ? PEAK_COLOR.peak : PEAK_COLOR.offPeak;
-      // 一类来源一行、每行一个框（2026-12-30 本人定）：框竖着排；来源名弱色小标签，数值加粗；
+      // 一类来源一行、每行一个框（2026-12-30 本人定）；来源名靠左，具体数值整组靠右、框等宽拉齐。
       // 峰/谷保留本人设的单字，只跟随官方余额框显示。
       const captionSize = Math.max(10, size.fontSize - 2);
       const renderUsageLine = (s) => {
@@ -719,32 +719,33 @@ window.__ModuleLoader__.load({
         const metrics = usageMetrics(s);
         const caption = metrics.length ? usageCaption(s) : '';
         const badge = official ? peakBadge(line && line.peak) : '';
-        const content = [];
+        const values = [];
         if (metrics.length) {
-          if (caption) content.push(h('span', { key: 'caption', style: { fontSize: captionSize, color: '#94a3b8' } }, caption));
           for (let i = 0; i < metrics.length; i += 1) {
             const m = metrics[i];
-            content.push(h('span', { key: 'm' + i, style: { display: 'inline-flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' } },
+            values.push(h('span', { key: 'm' + i, style: { display: 'inline-flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' } },
               m.label ? h('span', { style: { fontSize: captionSize, color: '#94a3b8' } }, m.label) : null,
               h('span', { style: { fontWeight: 650, color: '#f8fafc', fontVariantNumeric: 'tabular-nums' } }, m.value),
             ));
           }
         } else {
-          content.push(h('span', { key: 'text', style: { color: '#cbd5e1', fontWeight: 500 } }, s.text));
+          values.push(h('span', { key: 'text', style: { color: '#cbd5e1', fontWeight: 500 } }, s.text));
         }
-        if (badge) content.push(h('span', { key: 'peak', title: line && line.peak ? line.peak.title : '', style: { fontSize: captionSize, fontWeight: 700, color: peakColor } }, badge));
+        if (badge) values.push(h('span', { key: 'peak', title: line && line.peak ? line.peak.title : '', style: { fontSize: captionSize, fontWeight: 700, color: peakColor } }, badge));
         return h(
           'span',
           {
             key: s.id,
             title: s.title || '',
             style: {
-              display: 'inline-flex',
+              display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'baseline',
-              columnGap: 6,
+              justifyContent: 'space-between',
+              columnGap: 18,
               rowGap: 2,
-              maxWidth: '100%',
+              width: '100%',
+              boxSizing: 'border-box',
               padding: '3px 8px',
               borderRadius: 8,
               background: 'rgba(148,163,184,0.10)',
@@ -753,7 +754,8 @@ window.__ModuleLoader__.load({
               lineHeight: 1.35,
             },
           },
-          content,
+          caption ? h('span', { key: 'caption', style: { fontSize: captionSize, color: '#94a3b8', whiteSpace: 'nowrap' } }, caption) : h('span', { key: 'caption', style: { width: 0 } }),
+          h('span', { key: 'values', style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'flex-end', columnGap: 6, rowGap: 2, marginLeft: 'auto' } }, values),
         );
       };
       const secondRow = visibleSources.length
@@ -763,7 +765,7 @@ window.__ModuleLoader__.load({
               style: {
                 display: 'flex',
                 flexDirection: 'column',
-                alignItems: 'flex-start',
+                alignItems: 'stretch',
                 gap: 4,
                 marginTop: 5,
                 paddingTop: 4,

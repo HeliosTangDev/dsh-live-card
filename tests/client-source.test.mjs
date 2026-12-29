@@ -248,17 +248,23 @@ test('client.cjs：底部按显示开关过滤多个额度来源；峰谷只在�
   assert.match(source, /kind === 'official'/, '峰谷只在官方余额来源可见时显示');
 });
 
-test('client.cjs：一类来源一行并各有一个框 + 关键信息标注（余额/耗时/单字峰谷）', () => {
+test('client.cjs：一类来源一行并各有一个框、来源名靠左数值靠右 + 关键信息标注（余额/耗时/单字峰谷）', () => {
   assert.match(source, /function usageCaption\(/, '来源标签抽纯函数');
   assert.match(source, /function usageMetrics\(/, '数值取结构化 metrics');
   assert.match(source, /function peakBadge\(/, '峰谷价标签抽纯函数');
   assert.match(source, /'耗时'/, '计时前有「耗时」标签');
   assert.match(source, /usageCaption\(s\)/, '来源块使用标签');
   assert.match(source, /visibleSources\.map\(renderUsageLine\)/, '每个来源一个独立框，一行一个');
-  assert.match(source, /flexDirection: 'column'/, '来源框竖着排');
-  assert.match(source, /alignItems: 'flex-start'/, '来源框靠左、不拉满');
-  assert.match(source, /borderRadius: 8/, '每个来源有圆角框');
-  assert.match(source, /peakBadge\(line && line\.peak\)/, '单字峰谷随官方余额块显示');
+  const blockStart = source.indexOf('const renderUsageLine = (s) =>');
+  const blockEnd = source.indexOf('const setPref', blockStart);
+  const usageBlock = blockStart >= 0 && blockEnd > blockStart ? source.slice(blockStart, blockEnd) : '';
+  assert.ok(usageBlock, '找到来源行渲染块');
+  assert.match(usageBlock, /flexDirection: 'column'/, '来源框竖着排');
+  assert.match(usageBlock, /alignItems: 'stretch'/, '来源框等宽拉齐');
+  assert.match(usageBlock, /justifyContent: 'space-between'/, '来源名与具体数值左右分开');
+  assert.match(usageBlock, /marginLeft: 'auto'/, '具体数值整组靠右');
+  assert.match(usageBlock, /borderRadius: 8/, '每个来源有圆角框');
+  assert.match(usageBlock, /peakBadge\(line && line\.peak\)/, '单字峰谷随官方余额框显示');
 });
 
 test('client.cjs：非当前会话有文字草稿时在会话列表标「✎ 草稿」', () => {

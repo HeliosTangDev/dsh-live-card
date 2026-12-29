@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.45（2026-12-30）
+
+- 余额底排来源行对齐调整：每类来源仍一行一个浅底圆角框，但框等宽拉齐；来源名/「余额」靠左，具体数值整组靠右（`justifyContent: 'space-between'` + 右组 `marginLeft: 'auto'`），中间至少 18px 间距；标签层级、数值加粗、`峰`/`谷` 单字不变。
+- 测试：`client-source` 的来源行约束限定在 `renderUsageLine`→`secondRow` 块内校验（框等宽/左右分开/右对齐），先 RED 后 GREEN；全量 118 条 PASS（client-decide 20、client-source 44、session-order 4、tracker 33、usage-refresh 17），`node --check` 通过；真机重载待确认。
+
 ## 0.5.44（2026-12-30）
 
 - 新增草稿会话进列表（本人选 A）：客户端读取 DSH 在 localStorage 的 `dsh.conversation.<sessionId>` 里的 `draft.text`，非空且不是当前会话的草稿会在会话列表出现——已有行加紫色 `✎ 草稿` 标记，宿主未跟踪的草稿会话补一行（标题取会话库，取不到用 id 末 6 位），点行照常切换；当前会话不列；1 秒轻量轮询 + `storage` 事件 + 切换会话/当前会话变化即重扫，ids 不变时不 setState。
