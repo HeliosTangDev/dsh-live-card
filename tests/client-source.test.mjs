@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -233,4 +233,12 @@ test('client.cjs：音量三档默认中，设置面板可切换，试听沿用�
   assert.match(source, /PREF_KEYS = \[[^\]]*soundVolume/, '宿主配置播种要带上音量');
   assert.match(source, /label: '音量'/, '设置面板有音量项');
   assert.match(source, /playChime\('done', prefs\.soundVolume\)/, '试听用当前音量');
+});
+
+test('client.cjs：底部按显示开关过滤多个额度来源；峰谷只在官方余额显示时出现', () => {
+  assert.match(source, /usageHidden: \[\]/, '默认不隐藏任何来源');
+  assert.match(source, /label: '显示额度'/, '设置面板有逐个开关行');
+  assert.match(source, /visibleUsageSources\(/, '渲染用纯函数过滤');
+  assert.match(source, /toggleUsageHidden\(/, '点击切换隐藏列表');
+  assert.match(source, /kind === 'official'/, '峰谷只在官方余额来源可见时显示');
 });

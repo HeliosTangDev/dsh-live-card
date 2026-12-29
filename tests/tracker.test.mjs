@@ -11,6 +11,7 @@ import {
   nextPeakSwitchAt,
   usageView,
   usageLine,
+  usageSources,
   formatSwitchClock,
   othersSummary,
   othersList,
@@ -207,6 +208,81 @@ test('usageLine：第二行只留余额与峰谷标签，不放倒计时/钟点'
   assert.equal(off.peak.label, '谷');
   assert.equal(off.peak.nextText, '');
   assert.match(off.peak.title, /周一 09:00/);
+});
+
+test('usageSources：官方余额 + 订阅套餐 + Go + 网关 + 自定义 API 都能归一化成条目', () => {
+  const state = {
+    balance: { status: 'ok', currency: 'CNY', totalBalance: 42.5, fetchedAt: 1 },
+    codingPlans: {
+      minimax: { status: 'ok', windows: { '5h': { percent: 38, resetsAt: '2026-12-30T05:00:00Z' }, '7d': { percent: 10, resetsAt: '' } } },
+      kimi: { status: 'ok', windows: { '5h': { unlimited: true } } },
+      zai: { status: 'error', windows: {} },
+    },
+    goQuota: { status: 'ok', rolling: { percent: 20, resetsAt: '' }, weekly: { percent: 30, resetsAt: '' }, monthly: null },
+    gatewayQuotas: [
+      { id: 'subs', label: 'Subscriptions', status: 'ok', accounts: [
+        { id: 'codex-1', provider: 'codex', label: 'Codex', status: 'ok', windows: [{ id: '5h', label: '5h', percent: 12, resetsAt: '' }, { id: 'weekly', label: '周', percent: 40, resetsAt: '' }] },
+      ] },
+    ],
+    customBalances: [{ index: 0, status: 'ok', label: 'SomeAPI', unit: 'USD', remaining: 12.5, maxBudget: null, spend: null }],
+  };
+  const sources = usageSources(state);
+  const byId = Object.fromEntries(sources.map((s) => [s.id, s]));
+  assert.equal(byId.balance.text, '官方 ¥42.50');
+  assert.equal(byId.balance.label, '官方余额');
+  assert.equal(byId.balance.kind, 'official');
+  assert.equal(byId['plan:minimax'].text, 'MiniMax 5h 剩62% 周 剩90%');
+  assert.equal(byId['plan:minimax'].kind, 'plan');
+  assert.match(byId['plan:minimax'].title, /已用 38%/);
+  assert.equal(byId['plan:kimi'].text, 'Kimi 5h ∞');
+  assert.equal(byId['plan:zai'], undefined, 'off/error 或无窗口的套餐不显示');
+  assert.match(byId['go'].text, /OpenCode Go 5h 剩80% 周 剩70%/);
+  assert.equal(byId['gw:subs:codex-1'].text, 'Codex 5h 剩88% 周 剩60%');
+  assert.match(byId['custom:0'].text, /SomeAPI \$12\.50/);
+});
+
+test('usageSources：坏数据/缺失字段不抛，非法 percent 跳过', () => {
+  assert.deepEqual(usageSources(null), []);
+  const bad = usageSources({
+    codingPlans: { minimax: { status: 'ok', windows: { '5h': { percent: 'x' } } } },
+    customBalances: [{ status: 'error', label: 'x', remaining: 5 }],
+    gatewayQuotas: [{ id: 'g', accounts: [{ id: 'a', status: 'error', windows: [{ percent: 10 }] }] }],
+  });
+  assert.equal(bad.length, 0);
+  const s = usageSources({ codingPlans: { anthropic: { status: 'ok', windows: { '5h': { percent: 150 }, '7d': { percent: 50 } } } } });
+  assert.equal(s.length, 1);
+  assert.equal(s[0].text, 'Claude 周 剩50%', '超出 0-100 的窗口跳过');
+});
+
+test('usageSources：stale 账号保留上次额度；只有积分的账号显示积分余额', () => {
+  const stale = usageSources({ codingPlans: { minimax: { status: 'stale', windows: { '5h': { percent: 25 } } } } });
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].text, 'MiniMax 5h 剩75%');
+  const credits = usageSources({ gatewayQuotas: [{ id: 'subs', status: 'partial', accounts: [{ id: 'cop', label: 'Copilot', status: 'ok', windows: [], credits: { unit: 'USD', remaining: 12.5 } }] }] });
+  assert.equal(credits.length, 1);
+  assert.equal(credits[0].id, 'gw:subs:cop');
+  assert.equal(credits[0].text, 'Copilot $12.50');
+});
+
+test('usageView/usageLine：sources 随视图传递，旧的 balance/peak 字段仍在', () => {
+  const now = Date.UTC(2026, 10, 27, 2, 0, 0);
+  const cfg = { peakEnabled: true, peakEffectiveAt: '2026-01-01T00:00:00Z', peakWindows: [{ start: 1, end: 9 }], peakHolidays: [] };
+  const state = {
+    balance: { status: 'ok', currency: 'CNY', totalBalance: 42.5, fetchedAt: 1 },
+    config: cfg,
+    codingPlans: { minimax: { status: 'ok', windows: { '5h': { percent: 38 } } } },
+  };
+  const v = usageView(state, now);
+  assert.equal(v.balance.amount, 42.5, '旧 balance 字段保留');
+  assert.equal(v.sources.length, 2);
+  const line = usageLine(v, now);
+  assert.equal(line.sources.length, 2);
+  assert.equal(line.balance.text, '¥42.50', '旧 balance.text 不改');
+  const subOnly = usageView({ config: cfg, codingPlans: { minimax: { status: 'ok', windows: { '5h': { percent: 38 } } } } }, now);
+  assert.equal(subOnly.balance, null);
+  const line2 = usageLine(subOnly, now);
+  assert.equal(line2.sources.length, 1);
+  assert.match(line2.sources[0].text, /MiniMax/);
 });
 
 test('statusView：工具名只在执行/待审阶段出现', () => {

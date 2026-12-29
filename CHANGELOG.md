@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.5.41（2026-12-30）
+
+- 底部额度显示支持多来源：`usageSources(state)` 从 cost-meter `getLocalState()` 归一化出官方余额（`balance`）、订阅套餐（`codingPlans` 各厂商、`goQuota`、`gatewayQuotas` 各账号）、自定义 API 余额（`customBalances`）。套餐/网关窗口的 `percent` 是已用%，显示换算成「剩 N%」（`unlimited` 显示 ∞）；`stale`（保留的上次额度）仍显示，off/error 或非法值跳过，缺失字段不抛错；只有积分（`credits`）没有百分比窗口的网关账号显示积分余额。`usageView` 增加 `sources`，`usageLine` 透传 `sources`（旧 `balance`/`peak` 字段保持不变）。
+- 客户端可多来源同时显示（底部 flex 换行），设置面板新增「显示额度」行逐个来源开关，默认全部显示，隐藏列表存 `localStorage` 的 `usageHidden`；`visibleUsageSources` / `toggleUsageHidden` 抽纯函数。`峰/谷` 只在官方余额来源可见时显示（订阅用户不再被 DeepSeek 峰谷价误导）。
+- 测试：`tracker` 新增 4 条多来源/坏数据/stale·积分/透传用例、`client-decide` 新增 2 条显示开关用例、`client-source` 新增 1 条断言；先 RED 后 GREEN，全量 104 条 PASS（client-decide 13、client-source 41、session-order 4、tracker 30、usage-refresh 16）。仍未做 0.4.0-rc.1 下 UI 实拍。
+
 ## 0.5.40（2026-12-28）
 
 - 提示音新增三档音量（低/中/高）：峰值增益 `0.025`/`0.05`/`0.08`，默认中 = 原值 `0.05`；设置面板加「音量」行，「试听」按当前档发声。偏好键 `soundVolume` 存现有 `localStorage`，也可由 cordis 配置播种；缺失或非法值回退默认中，不静音。`PREFS_VERSION` 保持 2，避免升版把旧的 `soundEnabled=false` 重置。

@@ -50,12 +50,27 @@ window.__ModuleLoader__.load({
       notify: 'never',
       soundOnError: false,
       listWidth: 240,
+      usageHidden: [],
     };
 
     const SOUND_VOLUME_GAIN = { low: 0.025, medium: 0.05, high: 0.08 };
     // 三档提示音音量；缺失或非法值回退默认中（0.05），不静音。
     function volumeGain(volume) {
       return Object.prototype.hasOwnProperty.call(SOUND_VOLUME_GAIN, volume) ? SOUND_VOLUME_GAIN[volume] : SOUND_VOLUME_GAIN.medium;
+    }
+
+    // 多额度来源：hidden 里列的是被关掉的来源 id；其余全部显示（保持原顺序）。
+    function visibleUsageSources(sources, hidden) {
+      const hide = Array.isArray(hidden) ? hidden : [];
+      if (!Array.isArray(sources)) return [];
+      return sources.filter((s) => s && typeof s.id === 'string' && !hide.includes(s.id));
+    }
+
+    // 点一次隐藏、再点恢复；返回新数组，不原地改偏好。
+    function toggleUsageHidden(hidden, id) {
+      const cur = Array.isArray(hidden) ? hidden.filter((x) => typeof x === 'string') : [];
+      if (typeof id !== 'string' || !id) return cur.slice();
+      return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
     }
 
     function formatDuration(ms) {
@@ -573,25 +588,33 @@ window.__ModuleLoader__.load({
       const isSelfRow = (item) => (effectiveSelfId ? item.sessionId === effectiveSelfId : Boolean(item.isCurrent));
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
       const line = usage && usage.line ? usage.line : null;
-      const balanceText = line && line.balance ? line.balance.text : '';
+      const legacyBalanceText = line && line.balance ? line.balance.text : '';
+      const sourcesAll = line && Array.isArray(line.sources) && line.sources.length
+        ? line.sources
+        : legacyBalanceText
+          ? [{ id: 'balance', kind: 'official', label: '官方余额', text: legacyBalanceText, title: line.balance.title || '' }]
+          : [];
+      const visibleSources = visibleUsageSources(sourcesAll, prefs.usageHidden);
       const peakText = line && line.peak ? line.peak.label + (line.peak.nextText ? ' ' + line.peak.nextText : '') : '';
       const peakColor = usage && usage.peak && usage.peak.phase === 'peak' ? PEAK_COLOR.peak : PEAK_COLOR.offPeak;
-      const secondRow = balanceText || peakText
+      // 峰谷是 DeepSeek 官方计价时段，只在官方余额这一来源可见时显示；订阅用户不显示它。
+      const showPeak = Boolean(peakText) && visibleSources.some((s) => s.kind === 'official');
+      const secondRow = visibleSources.length || showPeak
         ? h(
             'div',
             {
               style: {
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
+                flexWrap: 'wrap',
                 gap: 10,
                 marginTop: 4,
                 paddingTop: 3,
                 borderTop: '1px solid rgba(148,163,184,0.18)',
               },
             },
-            h('span', { title: line && line.balance ? line.balance.title : '', style: { fontSize: size.fontSize - 1, color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' } }, balanceText),
-            peakText ? h('span', { title: line.peak ? line.peak.title : '', style: { fontSize: size.fontSize - 1, fontWeight: 700, color: peakColor, fontVariantNumeric: 'tabular-nums' } }, peakText) : null,
+            visibleSources.map((s) => h('span', { key: s.id, title: s.title || '', style: { fontSize: size.fontSize - 1, color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' } }, s.text)),
+            showPeak ? h('span', { title: line.peak ? line.peak.title : '', style: { fontSize: size.fontSize - 1, fontWeight: 700, color: peakColor, fontVariantNumeric: 'tabular-nums', marginLeft: 'auto' } }, peakText) : null,
           )
         : null;
 
@@ -748,6 +771,20 @@ window.__ModuleLoader__.load({
                     style: pill(false),
                   }, '试听'),
                 ),
+                h(SettingsRow, { label: '显示额度' },
+                  sourcesAll.length
+                    ? sourcesAll.map((s) => {
+                        const on = !(Array.isArray(prefs.usageHidden) ? prefs.usageHidden : []).includes(s.id);
+                        return h('button', {
+                          key: s.id,
+                          type: 'button',
+                          title: (s.title || s.text || '') + (on ? '（点击隐藏）' : '（点击显示）'),
+                          onClick: () => setPref({ usageHidden: toggleUsageHidden(prefs.usageHidden, s.id) }),
+                          style: pill(on),
+                        }, s.label || s.text);
+                      })
+                    : h('span', { style: { fontSize: 11, color: '#94a3b8' } }, '暂无可显示的额度源'),
+                ),
               )
             : null,
           (summary && summary.total) || listRows.length > 0
@@ -834,6 +871,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden } };
   },
 });

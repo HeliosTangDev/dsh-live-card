@@ -19,6 +19,8 @@ const ReactStub = {
 const api = registered.factory((name) => (name === 'react' ? ReactStub : {}));
 const decide = api.__pure.decideDoneChime;
 const volumeGain = api.__pure.volumeGain;
+const visibleUsageSources = api.__pure.visibleUsageSources;
+const toggleUsageHidden = api.__pure.toggleUsageHidden;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -107,4 +109,26 @@ test('volumeGain：未知值回退默认中，不静音', () => {
   assert.equal(volumeGain(undefined), 0.05);
   assert.equal(volumeGain('loud'), 0.05);
   assert.equal(volumeGain(''), 0.05);
+});
+
+test('visibleUsageSources：按隐藏列表过滤，未隐藏的保留原顺序', () => {
+  const sources = [
+    { id: 'balance', kind: 'official' },
+    { id: 'plan:minimax', kind: 'plan' },
+    { id: 'custom:0', kind: 'api' },
+  ];
+  assert.deepEqual(visibleUsageSources(sources, ['plan:minimax']).map((s) => s.id), ['balance', 'custom:0']);
+  assert.deepEqual(visibleUsageSources(sources, []).map((s) => s.id), ['balance', 'plan:minimax', 'custom:0']);
+  assert.deepEqual(visibleUsageSources(sources, null).length, 3, '旧偏好没有 usageHidden 时默认全显示');
+  assert.deepEqual(visibleUsageSources(null, []), []);
+});
+
+test('toggleUsageHidden：点一次隐藏、再点恢复，不重复、不改原数组', () => {
+  const a = ['plan:minimax'];
+  const b = toggleUsageHidden(a, 'balance');
+  assert.deepEqual(b, ['plan:minimax', 'balance']);
+  assert.deepEqual(a, ['plan:minimax'], '不原地改');
+  assert.deepEqual(toggleUsageHidden(b, 'plan:minimax'), ['balance']);
+  assert.deepEqual(toggleUsageHidden(toggleUsageHidden([], 'x'), 'x'), []);
+  assert.deepEqual(toggleUsageHidden('bad', 'x'), ['x']);
 });

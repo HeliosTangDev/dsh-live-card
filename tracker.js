@@ -282,6 +282,202 @@ export function formatSwitchClock(ms, now) {
 
 const CURRENCY_SYMBOL = { CNY: '¥', USD: '$', EUR: '€' };
 
+// ── 额度来源归一化（2026-12-30）：cost-meter 提供多种额度来源，底部可以同时显示多个 ──
+// 来源：官方余额 state.balance、订阅套餐 state.codingPlans / goQuota / gatewayQuotas、自定义 API 余额 state.customBalances。
+const COST_PLAN_LABELS = {
+  opendesign: 'OpenDesign',
+  factory: 'Factory',
+  anthropic: 'Claude',
+  zai: 'GLM',
+  minimax: 'MiniMax',
+  kimi: 'Kimi',
+  openrouter: 'OpenRouter',
+  siliconflow: '硅基流动',
+  modelgo: 'ModelGo',
+  commandcode: 'CommandCode',
+  'ollama-cloud': 'Ollama Cloud',
+  openkodo: 'OpenKodo',
+  clinepass: 'Cline Pass',
+  scnet: 'SCNet',
+  qwen: '千问',
+  volcengine: '火山方舟',
+  'volcengine-agent': '火山方舟 Agent',
+  tokenplus: 'TokenPlus',
+  mimo: 'MiMo',
+  workbuddy: 'WorkBuddy',
+  trae: 'Trae',
+};
+const PLAN_WINDOW_LABELS = { '5h': '5h', '7d': '周' };
+
+function usageRecord(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+}
+
+function moneyAmount(amount, unit) {
+  const value = Math.abs(amount) >= 1000 ? amount.toFixed(0) : amount.toFixed(2);
+  const symbol = CURRENCY_SYMBOL[unit];
+  if (symbol) return symbol + value;
+  return unit ? value + ' ' + unit : value;
+}
+
+// cost-meter 的套餐/网关窗口里 percent 是**已用%**；卡片显示剩余%，所以换算是 100 - percent。
+function windowRemaining(w) {
+  if (!w || typeof w !== 'object') return null;
+  if (w.unlimited === true) return '∞';
+  if (typeof w.percent === 'number' && Number.isFinite(w.percent) && w.percent >= 0 && w.percent <= 100) {
+    return '剩' + Math.round(100 - w.percent) + '%';
+  }
+  if (typeof w.text === 'string' && w.text.trim()) return w.text.trim();
+  return null;
+}
+
+function windowDetail(label, w) {
+  if (w && w.unlimited === true) return label + ' 不限量';
+  if (w && typeof w.percent === 'number' && Number.isFinite(w.percent)) {
+    const reset = typeof w.resetsAt === 'string' && w.resetsAt ? '（重置 ' + w.resetsAt + '）' : '';
+    return label + ' 已用 ' + Math.round(w.percent) + '%' + reset;
+  }
+  return label + ' ' + (windowRemaining(w) || '');
+}
+
+function codingPlanSource(providerId, entry) {
+  const e = usageRecord(entry);
+  if (!e) return null;
+  if (e.status && e.status !== 'ok' && e.status !== 'stale') return null;
+  const wins = usageRecord(e.windows) || {};
+  const label = COST_PLAN_LABELS[providerId] || providerId;
+  const parts = [];
+  const details = [];
+  for (const key of Object.keys(wins)) {
+    const w = wins[key];
+    const remain = windowRemaining(w);
+    if (!remain) continue;
+    const wLabel = PLAN_WINDOW_LABELS[key] || key;
+    parts.push(wLabel + ' ' + remain);
+    details.push(windowDetail(wLabel, w));
+  }
+  if (parts.length === 0) return null;
+  return { id: 'plan:' + providerId, kind: 'plan', label, text: label + ' ' + parts.join(' '), title: label + ' 套餐 · ' + details.join(' · ') };
+}
+
+function goQuotaSource(entry) {
+  const e = usageRecord(entry);
+  if (!e) return null;
+  if (e.status && e.status !== 'ok' && e.status !== 'stale') return null;
+  const parts = [];
+  const details = [];
+  for (const [key, label] of [['rolling', '5h'], ['weekly', '周'], ['monthly', '月']]) {
+    const w = e[key];
+    const remain = windowRemaining(w);
+    if (!remain) continue;
+    parts.push(label + ' ' + remain);
+    details.push(windowDetail(label, w));
+  }
+  if (parts.length === 0) return null;
+  return { id: 'go', kind: 'plan', label: 'OpenCode Go', text: 'OpenCode Go ' + parts.join(' '), title: 'OpenCode Go 套餐 · ' + details.join(' · ') };
+}
+
+function gatewayQuotaSources(list) {
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  list.forEach((rawSource, si) => {
+    const s = usageRecord(rawSource);
+    if (!s) return;
+    if (s.status === 'off' || s.status === 'error' || s.status === 'loading') return;
+    const sourceId = typeof s.id === 'string' && s.id ? s.id : String(si);
+    const sourceLabel = typeof s.label === 'string' && s.label.trim() ? s.label.trim() : '';
+    const accounts = Array.isArray(s.accounts) ? s.accounts : [];
+    accounts.forEach((rawAccount, ai) => {
+      const a = usageRecord(rawAccount);
+      if (!a) return;
+      if (a.status && a.status !== 'ok' && a.status !== 'stale') return;
+      const wins = Array.isArray(a.windows) ? a.windows : [];
+      const parts = [];
+      const details = [];
+      for (const w of wins) {
+        const remain = windowRemaining(w);
+        if (!remain) continue;
+        const wLabel = typeof w?.label === 'string' && w.label.trim() ? w.label.trim() : (w?.id || '额度');
+        parts.push(wLabel + ' ' + remain);
+        details.push(windowDetail(wLabel, w));
+      }
+      // 有些订阅账号只报积分（例如 credits 余额），没有百分比窗口。
+      if (parts.length === 0) {
+        const credits = usageRecord(a.credits);
+        if (credits) {
+          if (credits.unlimited === true) {
+            parts.push('∞');
+            details.push('积分不限量');
+          } else if (typeof credits.remaining === 'number' && Number.isFinite(credits.remaining)) {
+            const amount = moneyAmount(credits.remaining, typeof credits.unit === 'string' ? credits.unit : '');
+            parts.push(amount);
+            details.push('剩余 ' + amount);
+          }
+        }
+      }
+      if (parts.length === 0) return;
+      const label = (typeof a.label === 'string' && a.label.trim()) || sourceLabel || a.provider || '订阅';
+      const accountId = a.id !== undefined && a.id !== null ? String(a.id) : String(ai);
+      out.push({
+        id: 'gw:' + sourceId + ':' + accountId,
+        kind: 'plan',
+        label,
+        text: label + ' ' + parts.join(' '),
+        title: label + ' 订阅额度 · ' + details.join(' · '),
+      });
+    });
+  });
+  return out;
+}
+
+function customBalanceSources(list) {
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  list.forEach((raw, i) => {
+    const e = usageRecord(raw);
+    if (!e || (e.status !== 'ok' && e.status !== 'stale') || typeof e.remaining !== 'number' || !Number.isFinite(e.remaining)) return;
+    const label = typeof e.label === 'string' && e.label.trim() ? e.label.trim() : '自定义余额';
+    const unit = typeof e.unit === 'string' ? e.unit : '';
+    const idx = e.index !== undefined && e.index !== null && Number.isFinite(Number(e.index)) ? String(e.index) : String(i);
+    out.push({
+      id: 'custom:' + idx,
+      kind: 'api',
+      label,
+      text: label + ' ' + moneyAmount(e.remaining, unit),
+      title: label + ' API 余额' + (unit ? '（' + unit + '）' : ''),
+    });
+  });
+  return out;
+}
+
+// 把 cost-meter 的 getLocalState() 结果里所有「可显示」的额度源归一化成条目；坏数据/缺失字段一律跳过不抛错。
+export function usageSources(state) {
+  const out = [];
+  if (!state || typeof state !== 'object') return out;
+  try {
+    const rawBalance = usageRecord(state.balance);
+    if (rawBalance && rawBalance.status === 'ok' && typeof rawBalance.totalBalance === 'number' && Number.isFinite(rawBalance.totalBalance)) {
+      const unit = typeof rawBalance.currency === 'string' ? rawBalance.currency : '';
+      out.push({ id: 'balance', kind: 'official', label: '官方余额', text: '官方 ' + moneyAmount(rawBalance.totalBalance, unit), title: '官方总余额' });
+    }
+    const plans = usageRecord(state.codingPlans);
+    if (plans) {
+      for (const id of Object.keys(plans)) {
+        const src = codingPlanSource(id, plans[id]);
+        if (src) out.push(src);
+      }
+    }
+    const go = goQuotaSource(state.goQuota);
+    if (go) out.push(go);
+    out.push(...gatewayQuotaSources(state.gatewayQuotas));
+    if (Array.isArray(state.customBalances)) out.push(...customBalanceSources(state.customBalances));
+    else if (usageRecord(state.customBalance)) out.push(...customBalanceSources([state.customBalance]));
+  } catch {
+    // 字段异常就只返回已解析出的部分，不影响旧版官方余额显示
+  }
+  return out;
+}
+
 // 卡片第二行的文案：余额 + 峰谷；两块都没内容就返回 null（卡片退回单行）。
 // 峰谷只写标签，不写倒计时也不写钟点；精确切换时刻放 title。
 export function usageLine(usage, now) {
@@ -306,8 +502,11 @@ export function usageLine(usage, now) {
         (switchAt ? ' · 下次切换 ' + switchAt : ''),
     };
   }
-  if (!balance && !peak) return null;
-  return { balance, peak };
+  const sources = Array.isArray(usage.sources)
+    ? usage.sources.filter((s) => s && typeof s.id === 'string' && typeof s.text === 'string')
+    : [];
+  if (!balance && !peak && sources.length === 0) return null;
+  return { balance, peak, sources };
 }
 
 // 会话列表：行序固定按标题拼音（2026-12-02 本人定：多会话只按名称排，当前会话靠客户端 ▸ 标，不顶到最前）。
@@ -446,5 +645,6 @@ export function usageView(state, now) {
   return {
     balance,
     peak: phase ? { phase, nextAtMs: nextPeakSwitchAt(state.config, t) } : null,
+    sources: usageSources(state),
   };
 }
