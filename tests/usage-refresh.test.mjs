@@ -1,7 +1,7 @@
-﻿process.env.DSH_LIVE_CARD_NO_DOT = '1';
+process.env.DSH_LIVE_CARD_NO_DOT = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -188,6 +188,36 @@ test('客户端自报：report 路由写入 debug.client', async () => {
   const snap = snapshot(routes);
   assert.equal(snap.debug.client.soundEnabled, true, '快照要回显客户端自报');
   assert.equal(snap.debug.client.audioState, 'suspended');
+});
+
+test('客户端自报：声音相关的 load/chime/时钟探针落盘 client.log，其他上报不落盘', async () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), '.tmp-client-log-' + process.pid);
+  const old = process.env.DSH_LIVE_CARD_LOG_DIR;
+  process.env.DSH_LIVE_CARD_LOG_DIR = dir;
+  try {
+    const { ctx, routes } = makeCtx();
+    apply(ctx, {});
+    await tick();
+    const report = routes.find((r) => String(r.path || r).includes('/report'));
+    const send = (obj) => report.handler(
+      { url: '/dsh-live-card/report?data=' + encodeURIComponent(JSON.stringify(obj)), headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      { setHeader() {}, end() {} },
+    );
+    send({ event: 'load', soundEnabled: true, audioState: 'running' });
+    send({ event: 'chime', kind: 'done', total: 1 });
+    send({ probe: 'clock', kind: 'done', hidden: false, clockDelta: 0.4 });
+    send({ event: 'active', docTitle: 'should-not-land' });
+    const lines = readFileSync(join(dir, 'client.log'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert.equal(lines.length, 3);
+    assert.equal(lines[0].event, 'load');
+    assert.equal(lines[1].event, 'chime');
+    assert.equal(lines[2].probe, 'clock');
+    assert.ok(!lines.some((x) => x.event === 'active'), 'active 等含标题的上报不落盘');
+  } finally {
+    if (old === undefined) delete process.env.DSH_LIVE_CARD_LOG_DIR;
+    else process.env.DSH_LIVE_CARD_LOG_DIR = old;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('节奏：读缓存 5 秒一次，强制刷新仍限 30 秒', () => {

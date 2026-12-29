@@ -222,6 +222,11 @@ test('client.cjs：完成音依赖 doneList 变化', () => {
   assert.match(source, /doneKey/, '要用 doneList 生成签名');
   assert.match(source, /doneKey, prefs\.soundEnabled/, 'effect 依赖必须包含它，否则列表更新不会重跑');
 });
+test('client.cjs：其他会话状态变化参与完成音判定与 effect 依赖', () => {
+  assert.match(source, /activeOthers: othersList/, '判定要拿到其他会话当前阶段');
+  assert.match(source, /const othersKey = othersList/, '用其他会话状态生成签名');
+  assert.match(source, /othersKey, doneKey, prefs\.soundEnabled/, '其他会话从运行变完成时 effect 必须重跑');
+});
 test('client.cjs：箭头只指向客户端确认的当前会话', () => {
   assert.match(source, /const isSelfRow = \(item\) =>/, '箭头判定集中在 isSelfRow');
   assert.match(source, /effectiveSelfId/, '优先用窗口标题反查出的 id');

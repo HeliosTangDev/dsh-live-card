@@ -49,10 +49,10 @@ dsh plugin --profile web add D:\software\ToolsDev\dsh-live-card
 - 计时起点由宿主事件推断（宿主不订阅 `turn-start`，改为「从非活跃进入活跃」算新回合）；插件中途加载时起点取它看到的第一个活跃事件，会比真实起点略晚。
 - 偏好存浏览器 `localStorage`，不动 profile 配置；改 cordis.patch.yml 的 config 可设默认值（含 `soundVolume`: `low` / `medium` / `high`）。
 - **待审批的识别来源**：不再等会话事件里的 `approval/asked`（实测可能不送到插件），而是和 DSH 自己一样问网关——`ctx.typertGateway.getPendingRemoteEvents()` 里出现 `{event:'approval/request', agentId:<会话>}` 就把该会话标成「待审批」，消失时回到执行中（2 秒轮询 + 每次事件后各查一次）。
-- **排查入口**：快照的 `debug.counters`（事件累计）、`debug.events`（最近 12 条非流式事件，含 `sub` 子类型）、`debug.approvalSeen`（进过待审批的次数与来源）、`debug.client`（客户端自报：`soundEnabled`、`audioState`、最近一次响铃 `{kind, ok, error}`）。
+- **排查入口**：快照的 `debug.counters`（事件累计）、`debug.events`（最近 12 条非流式事件，含 `sub` 子类型）、`debug.approvalSeen`（进过待审批的次数与来源）、`debug.client`（客户端自报：`soundEnabled`、`audioState`、最近一次响铃 `{kind, ok, error}`）；声音相关的客户端自报（`load`/`chime`/时钟探针）同时写到 `%LOCALAPPDATA%\DSH\live-card\client.log`（JSONL，上限 200 行），用于和真机音频时钟对照。
 - **最小化也能响**：客户端用**长轮询**（`?wait=20000&rev=N`）向宿主挂一个请求，状态一变立刻返回。原因：窗口隐藏时 Chromium 把 `setTimeout` 压到约 1 次/分钟，纯定时轮询在最小化时几乎发现不了新状态；网络回调不受该节流影响。
 - 「只响不弹」默认开启：完成/待审/待答/报错（可关）时只播提示音，不弹系统通知。**提示音默认开**；音频上下文是单例，`suspended` 时先 `await resume()` 再排音符（不 await 会被吞），设置面板里有「音频 <state> · 试听」可直接验证。**音量三档**：`soundVolume` 为 `low` / `medium` / `high`，峰值增益分别 `0.025` / `0.05` / `0.08`，默认 `medium`（原值）；设置面板「音量」行切换，试听按当前档发声，缺失或非法值回退中。
-- **生效方式**：改 `tracker.js`/`index.js`（宿主侧代码）→ 插件页把 `live-card` **关开一次**即热重载（2026-11-28 实测：重载后快照立刻返回新代码才有的字段，**不必重启桌面端**）；只改 `client.cjs` → 刷新页面即可。改 profile 依赖/`bundles` 这类启动期内容才需要重启宿主。
+- **生效方式**：改 `tracker.js`/`index.js` 或只改 `client.cjs` → 桌面端在插件页把 `live-card` **关开一次**即热重载（2026-11-28 实测：重载后快照立刻返回新代码才有的字段，不必重启桌面端；桌面端没有刷新页面操作）。改 profile 依赖/`bundles` 这类启动期内容才需要重启宿主。
 
 ## 回滚
 

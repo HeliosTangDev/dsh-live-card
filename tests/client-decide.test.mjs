@@ -54,6 +54,60 @@ test('decideDoneChime：别的会话完成时间变新要响，首帧已有记�
   assert.equal(next.reason, 'doneList');
 });
 
+test('decideDoneChime：别的会话见过运行中后，首次进 doneList 也要响（宿主重启后没有旧基线）', () => {
+  const s1 = decide({
+    doneList: [],
+    view: view('idle', 0),
+    viewSessionId: 'self',
+    activeOthers: [{ sessionId: 'b', phase: 'running_tool' }],
+    soundEnabled: true,
+    state: null,
+  });
+  assert.equal(s1.chime, false);
+  const s2 = decide({
+    doneList: [done('b', 200)],
+    view: view('idle', 0),
+    viewSessionId: 'self',
+    activeOthers: [],
+    soundEnabled: true,
+    state: s1.state,
+  });
+  assert.equal(s2.chime, true, '见过它在跑之后再完成必须响');
+  assert.equal(s2.reason, 'doneList');
+});
+
+test('decideDoneChime：首帧已完成的别的会话不补响（没见它运行过）', () => {
+  const r = decide({
+    doneList: [done('b', 100)],
+    view: view('idle', 0),
+    viewSessionId: 'self',
+    activeOthers: [{ sessionId: 'b', phase: 'done' }],
+    soundEnabled: true,
+    state: null,
+  });
+  assert.equal(r.chime, false);
+});
+
+test('decideDoneChime：待审的其他会话完成时也按见过运行态判定', () => {
+  const s1 = decide({
+    doneList: [],
+    view: view('idle', 0),
+    viewSessionId: 'self',
+    activeOthers: [{ sessionId: 'c', phase: 'waiting_approval' }],
+    soundEnabled: true,
+    state: null,
+  });
+  const s2 = decide({
+    doneList: [done('c', 300)],
+    view: view('idle', 0),
+    viewSessionId: 'self',
+    activeOthers: [],
+    soundEnabled: true,
+    state: s1.state,
+  });
+  assert.equal(s2.chime, true);
+});
+
 test('decideDoneChime：静音期间完成不响，恢复声音后也不补响', () => {
   let st = decide({ doneList: [], view: view('running_tool', 0), soundEnabled: false, state: null }).state;
   st = decide({ doneList: [], view: view('done', 300), soundEnabled: false, state: st }).state;

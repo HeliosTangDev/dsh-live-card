@@ -116,6 +116,9 @@ export function mapEvent(type, data) {
       return { phase: 'thinking' };
     case 'session/event': {
       const ev = typeof d.type === 'string' ? d.type : '';
+      // plugin:* 是插件写入会话日志的记账事件（如 timeline 后台摘要失败），不代表会话阶段。
+      // 不能拿 error/fail 兜底去判「异常」，否则后台摘要偶尔没跑完就会把卡片刷红。
+      if (/^plugin:/i.test(ev)) return null;
       // 审批是「会话事件类型」而不是顶层宿主事件（见 dsh-api-session-controller 的 KNOWN_SESSION_EVENT_TYPES），
       // 先判它，避免被下面的 error/done 正则误吞。
       if (/approval[\/.]asked/i.test(ev)) {

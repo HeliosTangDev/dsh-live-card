@@ -1,6 +1,6 @@
-﻿// dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
+// dsh-live-card host 侧：只读监听 DSH 事件，维护每会话状态，提供只读快照接口。
 // 不挂任何 waterfall 钩子（tools/pre-execute 等一律不碰），不影响工具执行。
-import { readFileSync, statSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
+import { readFileSync, statSync, existsSync, mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { join } from 'node:path';
@@ -165,6 +165,22 @@ export function apply(ctx, rawConfig) {
   const approvalSeen = { count: 0, lastAt: 0, sub: null };
   let clientReport = null;
   const clientByKind = {};
+  // 客户端自报是排查提示音的主要证据；运行实例的快照接口需要网页会话凭据，读取不便，
+  // 因此把声音相关自报（加载/响铃/时钟探针）额外落一份有上限的 JSONL，供本地只读排查。
+  const clientLog = [];
+  const logClientReport = (parsed) => {
+    try {
+      const key = typeof parsed.event === 'string' ? parsed.event : (typeof parsed.probe === 'string' ? 'probe:' + parsed.probe : '');
+      if (key !== 'load' && key !== 'chime' && key !== 'probe:clock') return;
+      clientLog.push({ at: new Date().toISOString(), ...parsed });
+      if (clientLog.length > 200) clientLog.splice(0, clientLog.length - 200);
+      const dir = process.env.DSH_LIVE_CARD_LOG_DIR || join(homedir(), 'AppData', 'Local', 'DSH', 'live-card');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'client.log'), clientLog.map((x) => JSON.stringify(x)).join('\n') + '\n', 'utf8');
+    } catch {
+      /* 诊断日志失败不影响自报和主流程 */
+    }
+  };
   let gateway = null;
   let pendingApprovalIds = new Set();
   // DSH 自己判断「有没有待审批」用的就是网关的 pending remote events（见 dsh-api-session-controller 的 pendingInput），
@@ -471,6 +487,7 @@ export function apply(ctx, rawConfig) {
             clientReport = { ...parsed, at: Date.now() };
             const kindKey = typeof parsed.event === 'string' ? parsed.event : (typeof parsed.probe === 'string' ? 'probe:' + parsed.probe : 'other');
             clientByKind[kindKey] = clientReport;
+            logClientReport(parsed);
           }
         }
       } catch {}

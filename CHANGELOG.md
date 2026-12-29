@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.5.42（2026-12-30）
+
+- 修复误报「异常」：`tracker.mapEvent` 的 `session/event` 分支忽略 `plugin:*` 事件（如 `plugin:timeline/failure`），不再被 `/error|fail/i` 兜底判成 `phase:"error"`；`turn/end` 完成和真实 `agent/error` 仍照常生效。会话日志 2026-12-30 01:13:21、01:14:50 两次 `plugin:timeline/failure` 是后台摘要失败，不是会话异常。
+- 修复完成提示音在「宿主重启 / 插件重载 / 新会话」后别的会话首次完成不响：`decideDoneChime` 新增 `activeOthers`，记录曾经见过的其他会话活跃态（含待审/待答）；此前没有 `doneAt` 基线的会话首次进 `doneList` 时，见过它活跃才响，页面加载时已经完成的只记基线不补响。客户端 effect 依赖新增 `othersKey`。
+- 诊断：客户端声音相关自报（`load`/`chime`/时钟探针）落盘 `%LOCALAPPDATA%\DSH\live-card\client.log`（JSONL，上限 200 行，可用 `DSH_LIVE_CARD_LOG_DIR` 改目录）；不落 `active` 等含标题的上报。
+- 测试：`tracker` 新增 plugin 事件/进行中不收异常 2 条、`client-decide` 新增其他会话首次完成/首帧已完成/待审后完成 3 条、`client-source` 新增 1 条、`usage-refresh` 新增 1 条；均先 RED 后 GREEN，全量 111 条 PASS（client-decide 16、client-source 42、session-order 4、tracker 32、usage-refresh 17）。0.4.0-rc.1 真机 UI/声音仍待本人重载后确认。
+
 ## 0.5.41（2026-12-30）
 
 - 底部额度显示支持多来源：`usageSources(state)` 从 cost-meter `getLocalState()` 归一化出官方余额（`balance`）、订阅套餐（`codingPlans` 各厂商、`goQuota`、`gatewayQuotas` 各账号）、自定义 API 余额（`customBalances`）。套餐/网关窗口的 `percent` 是已用%，显示换算成「剩 N%」（`unlimited` 显示 ∞）；`stale`（保留的上次额度）仍显示，off/error 或非法值跳过，缺失字段不抛错；只有积分（`credits`）没有百分比窗口的网关账号显示积分余额。`usageView` 增加 `sources`，`usageLine` 透传 `sources`（旧 `balance`/`peak` 字段保持不变）。

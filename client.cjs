@@ -310,17 +310,27 @@ window.__ModuleLoader__.load({
     }
     // ── 纯判定：完成响铃要不要响（2026-12-04 抽出，便于单测；React effect 只调用它）──
     // 规则：别的会话按 doneList 比时间；本会话按 view.doneAt 比时间，且要求此前见过它在跑
-    //（避免页面加载时就处于 done 状态而开机响一声）。state = { seen: Map, viewDoneAt, sawActive }。
+    //（避免页面加载时就处于 done 状态而开机响一声）。
+    // 别的会话第一次进 doneList（宿主重启/新会话）没有旧基线，只有此前在 activeOthers 里见过它活跃才算新完成。
+    // state = { seen: Map, viewDoneAt, sawActive, seenActive: Set }。
     const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'streaming', 'waiting_approval', 'waiting_input']);
-    function decideDoneChime({ doneList, view, viewSessionId, soundEnabled, state } = {}) {
-      const st = state && state.seen instanceof Map ? state : { seen: new Map(), viewDoneAt: undefined, sawActive: false, viewSessionId: undefined };
+    function decideDoneChime({ doneList, view, viewSessionId, soundEnabled, state, activeOthers } = {}) {
+      const st = state && state.seen instanceof Map
+        ? state
+        : { seen: new Map(), viewDoneAt: undefined, sawActive: false, viewSessionId: undefined, seenActive: new Set() };
       const seen = new Map(st.seen);
+      const seenActive = new Set(st.seenActive instanceof Set ? st.seenActive : []);
+      for (const item of Array.isArray(activeOthers) ? activeOthers : []) {
+        if (!item || typeof item.sessionId !== 'string') continue;
+        if (ACTIVE_PHASES.has(item.phase)) seenActive.add(item.sessionId);
+      }
       let doneHit = false;
       for (const item of Array.isArray(doneList) ? doneList : []) {
         if (!item || typeof item.sessionId !== 'string') continue;
         const prev = seen.get(item.sessionId);
         seen.set(item.sessionId, item.doneAt);
         if (prev !== undefined && item.doneAt > prev) doneHit = true;
+        else if (prev === undefined && seenActive.has(item.sessionId)) doneHit = true;
       }
       const v = view || {};
       const viewDoneAt = Number(v.doneAt) || 0;
@@ -337,7 +347,7 @@ window.__ModuleLoader__.load({
       return {
         chime,
         reason: doneHit ? 'doneList' : viewHit ? 'view' : 'none',
-        state: { seen, viewDoneAt, sawActive, viewSessionId: sid },
+        state: { seen, viewDoneAt, sawActive, viewSessionId: sid, seenActive },
       };
     }
 
@@ -420,6 +430,7 @@ window.__ModuleLoader__.load({
       // 当前 view 属于哪个会话（宿主回显的 sessionId）；切会话时用它判断 doneAt 是不是“这个会话的”。
       const viewSidRef = useRef(null);
       const doneKey = doneList.map((d) => d.sessionId + '@' + d.doneAt).join(',');
+      const othersKey = othersList.map((o) => o.sessionId + ':' + o.phase).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
 
@@ -538,11 +549,11 @@ window.__ModuleLoader__.load({
         prevInputCount.current = input;
         if (!prefs.soundEnabled) {
           // 静音也要更新基线，否则重新打开时会补响一轮历史完成。
-          chimeState.current = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: false, state: chimeState.current }).state;
+          chimeState.current = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: false, state: chimeState.current, activeOthers: othersList }).state;
           return;
         }
         {
-          const decision = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: true, state: chimeState.current });
+          const decision = decideDoneChime({ doneList, view, viewSessionId: viewSidRef.current, soundEnabled: true, state: chimeState.current, activeOthers: othersList });
           chimeState.current = decision.state;
           if (decision.chime) {
             playChime('done', prefs.soundVolume);
@@ -561,7 +572,7 @@ window.__ModuleLoader__.load({
           playChime(isApproval ? 'waiting_approval' : 'error', prefs.soundVolume);
         }
         if (view) maybeNotify(view, prefs);
-      }, [view?.phase, view?.doneAt, summary?.approval, summary?.input, doneKey, prefs.soundEnabled, prefs.soundVolume, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
+      }, [view?.phase, view?.doneAt, summary?.approval, summary?.input, othersKey, doneKey, prefs.soundEnabled, prefs.soundVolume, prefs.soundOnly, prefs.notify, prefs.soundOnError]);
 
       const v = view || { phase: 'idle', toolName: null, stepCount: 0, elapsedMs: 0, isStalled: false, minimized: false, active: false };
       // 当前会话的「完成」直接显示为待命：切过去即恢复。

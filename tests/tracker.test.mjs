@@ -61,6 +61,33 @@ test('mapEvent：审批与报错', () => {
   assert.equal(mapEvent('approval/decided', {}).phase, 'running_tool');
 });
 
+test('mapEvent：plugin:* 会话事件不算阶段，timeline 摘要失败不得置为异常', () => {
+  assert.equal(mapEvent('session/event', { type: 'plugin:timeline/failure', data: { message: 'Timeline summary did not finish normally' } }), null);
+  assert.equal(mapEvent('session/event', { type: 'plugin:anything/error' }), null);
+  assert.equal(mapEvent('session/event', { type: 'plugin:anything/failure' }), null);
+  assert.equal(mapEvent('session/event', { type: 'plugin:anything/done' }), null);
+  // 真正的会话错误和完成不受影响
+  assert.equal(mapEvent('session/event', { type: 'agent/error' }).phase, 'error');
+  assert.equal(mapEvent('session/event', { type: 'turn/end' }).phase, 'done');
+});
+
+test('reduce：进行中的会话收到 plugin:timeline/failure 仍保持原阶段', () => {
+  let s = reduce(null, {
+    type: 'session/event',
+    data: { type: 'tool/call', data: { name: 'pwsh' } },
+    sessionId: 'p',
+    now: NOW,
+  });
+  assert.equal(s.phase, 'running_tool');
+  const next = reduce(s, {
+    type: 'session/event',
+    data: { type: 'plugin:timeline/failure', data: { message: 'Timeline summary did not finish normally' } },
+    sessionId: 'p',
+    now: NOW + 1000,
+  });
+  assert.equal(next, null, 'plugin 事件不应产生状态变化');
+});
+
 test('mapEvent：流式与工具事件', () => {
   assert.equal(mapEvent('assistant/live-chunk', {}).phase, 'streaming');
   const tool = mapEvent('session/event', { type: 'tool-call', data: { name: 'pwsh', arguments: {} } });
