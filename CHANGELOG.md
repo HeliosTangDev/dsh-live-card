@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.5.44（2026-12-30）
+
+- 新增草稿会话进列表（本人选 A）：客户端读取 DSH 在 localStorage 的 `dsh.conversation.<sessionId>` 里的 `draft.text`，非空且不是当前会话的草稿会在会话列表出现——已有行加紫色 `✎ 草稿` 标记，宿主未跟踪的草稿会话补一行（标题取会话库，取不到用 id 末 6 位），点行照常切换；当前会话不列；1 秒轻量轮询 + `storage` 事件 + 切换会话/当前会话变化即重扫，ids 不变时不 setState。
+- 新增纯函数 `draftSessionIds(storage)` / `mergeDraftRows(rows, draftIds, currentId, resolveTitle)` 导出到 `__pure`；只认 `dsh.conversation.session-*` 且 `draft.text.trim()` 非空，坏 JSON/缺字段跳过；只处理文字草稿（图片/附件跨会话不保留）。
+- 测试：client-decide 新增 2 条（草稿识别、合并/当前会话排除）、client-source 新增 1 条渲染约束并更新旧的“列表只用 sessionsDetail”约束为“以宿主明细为底 + 只合并草稿”；全量 118 条 PASS（client-decide 20、client-source 44、session-order 4、tracker 33、usage-refresh 17）。0.4.0-rc.1 真机重载待确认。
+
 ## 0.5.43（2026-12-30）
 
 - 余额底排改版（本人定）：每个额度来源单独一行、每行一个浅底圆角框（框竖着排、靠左不拉满，来源之间不串行）；来源名用弱色小标签、数值加粗。官方余额框显示为「余额 ¥xx.xx」，`峰`/`谷` 保持本人设定的单字（不加「价」），只跟随官方余额框显示；套餐框显示为「MiniMax 5h 62% 周 90%」（去掉重复「剩」字，指标名弱色、数值亮色）；自定义 API 余额同。

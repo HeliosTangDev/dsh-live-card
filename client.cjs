@@ -97,6 +97,65 @@ window.__ModuleLoader__.load({
       return peak && typeof peak.label === 'string' ? peak.label.trim() : '';
     }
 
+    // 草稿会话（2026-12-30 本人选 A）：DSH 把每个会话的文字草稿存在 localStorage 的
+    // `dsh.conversation.<sessionId>`（值为 {draft:{text,references},...}）。只认文字非空的；
+    // 图片/附件不跨会话保留，不纳入。键或结构变了就跳过，不抛错。
+    const DRAFT_KEY_PREFIX = 'dsh.conversation.';
+    function draftSessionIds(storage) {
+      const out = [];
+      try {
+        if (!storage || typeof storage.length !== 'number' || typeof storage.key !== 'function' || typeof storage.getItem !== 'function') return out;
+        for (let i = 0; i < storage.length; i += 1) {
+          let key;
+          try { key = storage.key(i); } catch { continue; }
+          if (typeof key !== 'string' || !key.startsWith(DRAFT_KEY_PREFIX)) continue;
+          const sid = key.slice(DRAFT_KEY_PREFIX.length);
+          if (!sid.startsWith('session-')) continue;
+          try {
+            const parsed = JSON.parse(storage.getItem(key));
+            const text = parsed && parsed.draft && typeof parsed.draft.text === 'string' ? parsed.draft.text : '';
+            if (text.trim()) out.push(sid);
+          } catch {}
+        }
+      } catch {}
+      return out.sort();
+    }
+
+    // 把有草稿的会话合进列表：已有行加 hasDraft；宿主没列出的补一行「✎ 草稿」；当前会话不列。
+    function mergeDraftRows(rows, draftIds, currentId, resolveTitle) {
+      const list = Array.isArray(rows) ? rows : [];
+      const current = typeof currentId === 'string' ? currentId : '';
+      const drafts = new Set((Array.isArray(draftIds) ? draftIds : []).filter((id) => typeof id === 'string' && id && id !== current));
+      const seen = new Set();
+      const out = [];
+      for (const row of list) {
+        if (!row || typeof row.sessionId !== 'string') {
+          out.push(row);
+          continue;
+        }
+        seen.add(row.sessionId);
+        out.push(drafts.has(row.sessionId) ? { ...row, hasDraft: true } : row);
+      }
+      for (const sid of drafts) {
+        if (seen.has(sid)) continue;
+        seen.add(sid);
+        let title = null;
+        try { title = typeof resolveTitle === 'function' ? resolveTitle(sid) : null; } catch { title = null; }
+        out.push({
+          sessionId: sid,
+          title: typeof title === 'string' && title.trim() ? title.trim() : null,
+          phase: 'idle',
+          phaseLabel: '✎ 草稿',
+          toolName: null,
+          updatedAt: 0,
+          isCurrent: false,
+          hasDraft: true,
+          draftOnly: true,
+        });
+      }
+      return out;
+    }
+
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor((ms || 0) / 1000));
       const m = Math.floor(total / 60);
@@ -420,6 +479,7 @@ window.__ModuleLoader__.load({
       const [selfSessionId, setSelfSessionId] = useState(null);
       const [doneList, setDoneList] = useState([]);
       const [listOpen, setListOpen] = useState(true);
+      const [draftIds, setDraftIds] = useState([]);
       // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
@@ -457,6 +517,24 @@ window.__ModuleLoader__.load({
       const othersKey = othersList.map((o) => o.sessionId + ':' + o.phase).join(',');
       const prefsSeeded = useRef(false);
       const reportedLoad = useRef(false);
+
+      // 草稿刷新：切换会话/识别到当前会话变化时立即重扫；同窗口改草稿不会触发 storage 事件，
+      // 再用 1 秒一次的轻量扫描兜底；草稿 ids 不变时不 setState，避免无谓渲染。
+      useEffect(() => {
+        const refreshDrafts = () => {
+          let storage = null;
+          try { storage = window.localStorage; } catch {}
+          const next = draftSessionIds(storage);
+          setDraftIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
+        };
+        refreshDrafts();
+        const timer = setInterval(refreshDrafts, 1000);
+        try { window.addEventListener('storage', refreshDrafts); } catch {}
+        return () => {
+          clearInterval(timer);
+          try { window.removeEventListener('storage', refreshDrafts); } catch {}
+        };
+      }, [activeId, effectiveSelfId]);
 
       useEffect(() => {
         reportClient({
@@ -618,7 +696,9 @@ window.__ModuleLoader__.load({
       };
       // 列表行直接用宿主下发的 sessionsDetail（只含需要看一眼的 + 当前会话，宿主已按拼音排好）。
       // 2026-12-02 23:2x 本人「那列表就改回去」：撤销"列出会话库全部会话"的做法。
-      const listRows = sessionsDetail;
+      // 2026-12-30 本人选 A：再把「有文字草稿的非当前会话」补进列表（只补草稿项，不列全部会话）。
+      const draftCurrentId = effectiveSelfId || viewSidRef.current || activeId || null;
+      const listRows = mergeDraftRows(sessionsDetail, draftIds, draftCurrentId, titleOf);
       // 哪一行是"我"：优先用窗口标题反查出的会话 id；反查不到才用宿主的 isCurrent（宿主按 lastActive 猜，会猜错）。
       const isSelfRow = (item) => (effectiveSelfId ? item.sessionId === effectiveSelfId : Boolean(item.isCurrent));
       // 第二排文案由宿主 usageLine 算好，客户端只排版。
@@ -904,7 +984,7 @@ window.__ModuleLoader__.load({
                     {
                       key: item.sessionId,
                       type: 'button',
-                      title: '切到这个会话',
+                      title: item.draftOnly ? '切到这个会话（有未发送草稿）' : '切到这个会话',
                       onClick: () => {
                         // 每一行都真的发起跳转（2026-12-02：曾对 isCurrent 行做空操作，但"谁是自己"由宿主按
                         // "最近有事件"判定，切到别的会话后会指错，导致那一行点了没反应；openSession 本身幂等）。
@@ -931,8 +1011,11 @@ window.__ModuleLoader__.load({
                       },
                     },
                     h('span', { style: { fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (isSelfRow(item) ? '▸ ' : '') + (item.title || titleOf(item.sessionId))),
-                    h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11 } },
-                      h('span', { style: { color: OTHERS_COLOR[item.phase] || '#cbd5e1', fontWeight: 600 } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
+                    h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0, fontSize: 11, alignItems: 'center' } },
+                      item.hasDraft && !item.draftOnly
+                        ? h('span', { style: { color: '#a78bfa', fontWeight: 600, whiteSpace: 'nowrap' } }, '✎ 草稿')
+                        : null,
+                      h('span', { style: { color: item.draftOnly ? '#a78bfa' : (OTHERS_COLOR[item.phase] || '#cbd5e1'), fontWeight: 600, whiteSpace: 'nowrap' } }, item.phaseLabel || OTHERS_LABEL[item.phase] || item.phase),
                     ),
                   ),
                 ),
@@ -952,6 +1035,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows } };
   },
 });

@@ -24,6 +24,8 @@ const toggleUsageHidden = api.__pure.toggleUsageHidden;
 const usageCaption = api.__pure.usageCaption;
 const usageMetrics = api.__pure.usageMetrics;
 const peakBadge = api.__pure.peakBadge;
+const draftSessionIds = api.__pure.draftSessionIds;
+const mergeDraftRows = api.__pure.mergeDraftRows;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -188,6 +190,46 @@ test('toggleUsageHidden：点一次隐藏、再点恢复，不重复、不改原
   assert.deepEqual(toggleUsageHidden(b, 'plan:minimax'), ['balance']);
   assert.deepEqual(toggleUsageHidden(toggleUsageHidden([], 'x'), 'x'), []);
   assert.deepEqual(toggleUsageHidden('bad', 'x'), ['x']);
+});
+
+test('draftSessionIds：只认 dsh.conversation.<session-> 且 draft.text 非空', () => {
+  const items = {
+    'dsh.conversation.session-b': JSON.stringify({ draft: { text: '   ', references: [] } }),
+    'dsh.conversation.session-a': JSON.stringify({ draft: { text: 'hello', references: [] } }),
+    'dsh.conversation.session-img': JSON.stringify({ draft: { text: '', references: [{ id: 'pic' }] } }),
+    'dsh.conversation.session-c': JSON.stringify({ draft: { text: '图', references: [{ id: 'pic' }] } }),
+    'dsh.conversation.session-bad': '{bad',
+    'dsh.conversation.not-a-session': JSON.stringify({ draft: { text: 'x' } }),
+    'dsh-live-card:prefs': JSON.stringify({ soundEnabled: true }),
+  };
+  const storage = { length: Object.keys(items).length, key: (i) => Object.keys(items)[i], getItem: (k) => items[k] ?? null };
+  assert.deepEqual(draftSessionIds(storage), ['session-a', 'session-c']);
+  assert.deepEqual(draftSessionIds(null), []);
+  assert.deepEqual(draftSessionIds({ length: 1, key: () => { throw new Error('x'); }, getItem: () => null }), []);
+});
+
+test('mergeDraftRows：已有行加标记、缺行补草稿行、当前会话不列、不改原数组', () => {
+  const rows = [
+    { sessionId: 'session-run', title: '优化', phase: 'running_tool', phaseLabel: '执行工具' },
+    { sessionId: 'session-self', title: '当前会话', phase: 'idle', phaseLabel: '待命' },
+    { sessionId: 'session-done', title: '完成会话', phase: 'done', phaseLabel: '已完成' },
+  ];
+  const source = rows.map((r) => ({ ...r }));
+  const out = mergeDraftRows(rows, ['session-run', 'session-self', 'session-draft', 'session-done'], 'session-self', (sid) => (sid === 'session-draft' ? '草稿会话' : null));
+  assert.equal(out.length, 4);
+  assert.equal(out.find((r) => r.sessionId === 'session-run').hasDraft, true);
+  assert.equal(out.find((r) => r.sessionId === 'session-done').hasDraft, true);
+  assert.equal(out.find((r) => r.sessionId === 'session-self').hasDraft, undefined, '当前会话不标草稿');
+  const added = out.find((r) => r.sessionId === 'session-draft');
+  assert.equal(added.title, '草稿会话');
+  assert.equal(added.hasDraft, true);
+  assert.equal(added.draftOnly, true);
+  assert.equal(added.phaseLabel, '✎ 草稿');
+  assert.equal(out.filter((r) => r.sessionId === 'session-draft').length, 1, '不重复补行');
+  assert.deepEqual(rows, source, '不改原数组');
+  const missingTitle = mergeDraftRows([], ['session-x'], null, () => null);
+  assert.equal(missingTitle.length, 1);
+  assert.equal(missingTitle[0].title, null);
 });
 
 test('usageCaption/usageMetrics：官方余额标「余额」，套餐/自定义用来源名，数值取 metrics', () => {

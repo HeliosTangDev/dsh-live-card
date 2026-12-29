@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -194,8 +194,8 @@ test('client.cjs：跳转后列表保持展开（不自动收起）', () => {
   assert.doesNotMatch(branch, /setListOpen\(false\)/, '切换后不许把列表收起');
 });
 
-test('client.cjs：列表行直接用宿主下发的会话明细（不自己拼全会话）', () => {
-  assert.match(source, /const listRows = sessionsDetail/, '渲染宿主给的行即可');
+test('client.cjs：列表行以宿主会话明细为底，只额外合并草稿会话（不自己拼全会话）', () => {
+  assert.match(source, /const listRows = mergeDraftRows\(sessionsDetail, draftIds,/, '宿主明细打底，仅通过 mergeDraftRows 合并草稿');
   assert.match(source, /function pickSelfSession\(byId\)/, 'byId 只用来认“自己在哪”，不往列表塞会话');
 });
 
@@ -259,4 +259,15 @@ test('client.cjs：一类来源一行并各有一个框 + 关键信息标注（�
   assert.match(source, /alignItems: 'flex-start'/, '来源框靠左、不拉满');
   assert.match(source, /borderRadius: 8/, '每个来源有圆角框');
   assert.match(source, /peakBadge\(line && line\.peak\)/, '单字峰谷随官方余额块显示');
+});
+
+test('client.cjs：非当前会话有文字草稿时在会话列表标「✎ 草稿」', () => {
+  assert.match(source, /const DRAFT_KEY_PREFIX = 'dsh\.conversation\.'/, '按会话草稿键前缀');
+  assert.match(source, /function draftSessionIds\(storage\)/, '草稿读取抽纯函数');
+  assert.match(source, /function mergeDraftRows\(rows, draftIds, currentId, resolveTitle\)/, '合并抽纯函数');
+  assert.match(source, /const listRows = mergeDraftRows\(sessionsDetail, draftIds,/, '列表合并草稿会话');
+  assert.match(source, /'✎ 草稿'/, '行内标草稿');
+  assert.match(source, /setInterval\(refreshDrafts, 1000\)/, '每秒重扫');
+  assert.match(source, /addEventListener\('storage', refreshDrafts\)/, '跨窗口更新重扫');
+  assert.match(source, /item\.draftOnly/, '草稿行样式');
 });
