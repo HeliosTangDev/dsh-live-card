@@ -27,6 +27,8 @@ const peakBadge = api.__pure.peakBadge;
 const draftSessionIds = api.__pure.draftSessionIds;
 const mergeDraftRows = api.__pure.mergeDraftRows;
 const liveElapsedMs = api.__pure.liveElapsedMs;
+const resetRemainingMs = api.__pure.resetRemainingMs;
+const formatResetCountdown = api.__pure.formatResetCountdown;
 
 const done = (sessionId, doneAt) => ({ sessionId, doneAt });
 const view = (phase, doneAt = 0) => ({ phase, doneAt });
@@ -241,6 +243,24 @@ test('liveElapsedMs：活跃时按快照锚点本地补差值，非活跃冻结�
   assert.equal(liveElapsedMs({ active: true, elapsedMs: 5000 }, { active: true, at: 2000 }, 1500), 5000, '本地时间回拨不倒退');
   assert.equal(liveElapsedMs(null), 0);
   assert.equal(liveElapsedMs({ active: true, elapsedMs: 'x' }, { active: true, at: 1000 }, 2000), 1000);
+});
+
+test('resetRemainingMs：只认合法且未到期的 resetsAt', () => {
+  const now = Date.parse('2027-01-02T00:00:00Z');
+  assert.equal(resetRemainingMs('2027-01-02T04:53:00Z', now), 4 * 3600000 + 53 * 60000);
+  assert.equal(resetRemainingMs('2027-01-01T23:59:00Z', now), null);
+  assert.equal(resetRemainingMs('not-a-date', now), null);
+  assert.equal(resetRemainingMs(null, now), null);
+});
+
+test('formatResetCountdown：天/时/分/不到1分/非正', () => {
+  assert.equal(formatResetCountdown((2 * 24 + 3) * 3600000 + 12 * 60000), '2天3时');
+  assert.equal(formatResetCountdown(4 * 3600000 + 53 * 60000), '4时53分');
+  assert.equal(formatResetCountdown(3600000), '1时');
+  assert.equal(formatResetCountdown(5 * 60000), '5分');
+  assert.equal(formatResetCountdown(30000), '不到1分');
+  assert.equal(formatResetCountdown(0), '');
+  assert.equal(formatResetCountdown(null), '');
 });
 
 test('usageCaption/usageMetrics：官方余额标「余额」，套餐/自定义用来源名，数值取 metrics', () => {

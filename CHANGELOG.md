@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.47（2027-01-02）
+
+- 额度重置倒计时（本人定版式：单开一行放在对应来源框内）：`tracker.usageSources` 的窗口 `metrics` 带合法 `resetsAt`（缺失/非法不写）；客户端新增 `resetRemainingMs(resetsAt, now)` / `formatResetCountdown(ms)` 纯函数并导出 `__pure`。每个来源框改为上下两行：主行仍是来源名靠左、数值整组靠右；有有效倒计时时第二行弱色小字「重置 5h 4时53分后 · 周 2天17时后」；过期/非法不显示；每 30 秒按本机时间重算；不新增宿主请求。只改 `tracker.js`/`client.cjs` 及测试、文档。
+- 测试：tracker 新增 1 条并更新现有 metrics 断言；client-decide 新增 2 条（剩余时间、短格式）；client-source 新增 1 条版式约束并更新 `__pure` 断言；全量 124 条 PASS（client-decide 23、client-source 46、session-order 4、tracker 34、usage-refresh 17），`node --check` 通过；真机重载待确认。
+
 ## 0.5.46（2026-12-30）
 
 - 耗时显示平滑（本人选 A）：宿主快照只做校准；客户端新增 `liveElapsedMs(view, anchor, now)`，活跃时显示 = 快照 `elapsedMs` + 距上次快照的本地时间，`view.active` 期间每 250ms 触发一次重算，`resp.view` 到达时写 `elapsedAnchor.current = {active, at: Date.now()}` 校准；完成/待命/异常冻结为快照值，无锚点或本地时间回拨不倒退。只改 `client.cjs` 与测试，不动轮询协议/宿主快照。

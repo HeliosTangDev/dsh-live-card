@@ -267,7 +267,7 @@ test('usageSources：官方余额 + 订阅套餐 + Go + 网关 + 自定义 API �
   assert.equal(byId['gw:subs:codex-1'].text, 'Codex 5h 剩88% 周 剩60%');
   assert.match(byId['custom:0'].text, /SomeAPI \$12\.50/);
   assert.deepEqual(byId.balance.metrics, [{ label: '', value: '¥42.50' }]);
-  assert.deepEqual(byId['plan:minimax'].metrics, [{ label: '5h', value: '62%' }, { label: '周', value: '90%' }]);
+  assert.deepEqual(byId['plan:minimax'].metrics, [{ label: '5h', value: '62%', resetsAt: '2026-12-30T05:00:00Z' }, { label: '周', value: '90%' }]);
   assert.deepEqual(byId['plan:kimi'].metrics, [{ label: '5h', value: '∞' }]);
   assert.deepEqual(byId['go'].metrics, [{ label: '5h', value: '80%' }, { label: '周', value: '70%' }]);
   assert.deepEqual(byId['gw:subs:codex-1'].metrics, [{ label: '5h', value: '88%' }, { label: '周', value: '60%' }]);
@@ -282,6 +282,19 @@ test('usageSources.metrics：剩余百分比只留数值，unlimited/文本窗�
   const byId = Object.fromEntries(s.map((x) => [x.id, x]));
   assert.deepEqual(byId['plan:kimi'].metrics, [{ label: '5h', value: '∞' }, { label: '周', value: '33%' }]);
   assert.deepEqual(byId['custom:0'].metrics, [{ label: '', value: '$5.00' }]);
+});
+
+test('usageSources.metrics：合法 resetsAt 随窗口带出，非法/空不带', () => {
+  const s = usageSources({
+    codingPlans: { minimax: { status: 'ok', windows: { '5h': { percent: 0, resetsAt: '2027-01-02T12:00:00Z' }, '7d': { percent: 50, resetsAt: 'not-a-date' } } } },
+    goQuota: { status: 'ok', weekly: { percent: 20, resetsAt: '2027-01-05T00:00:00Z' } },
+    gatewayQuotas: [{ id: 'g', accounts: [{ id: 'a', label: 'Codex', status: 'ok', windows: [{ id: '5h', label: '5h', percent: 10, resetsAt: '2027-01-02T08:00:00Z' }] }] }],
+  });
+  const byId = Object.fromEntries(s.map((x) => [x.id, x]));
+  assert.equal(byId['plan:minimax'].metrics[0].resetsAt, '2027-01-02T12:00:00Z');
+  assert.equal(byId['plan:minimax'].metrics[1].resetsAt, undefined);
+  assert.equal(byId['go'].metrics[0].resetsAt, '2027-01-05T00:00:00Z');
+  assert.equal(byId['gw:g:a'].metrics[0].resetsAt, '2027-01-02T08:00:00Z');
 });
 
 test('usageSources：坏数据/缺失字段不抛，非法 percent 跳过', () => {

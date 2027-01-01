@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -283,4 +283,18 @@ test('client.cjs：耗时用快照锚点 + 本地 250ms tick 平滑走秒', () =
   assert.match(source, /elapsedAnchor\.current = \{ active: Boolean\(resp\.view\.active\), at: Date\.now\(\) \}/, '每次快照写锚点');
   assert.match(source, /setInterval\(\(\) => setElapsedTick\(\(n\) => n \+ 1\), 250\)/, '活跃时 250ms 重算');
   assert.match(source, /formatDuration\(liveElapsedMs\(v, elapsedAnchor\.current, Date\.now\(\)\)\)/, '显示用本地插值');
+});
+
+test('client.cjs：重置倒计时单开一行放在对应来源框内', () => {
+  assert.match(source, /function resetRemainingMs\(resetsAt, now\)/, '剩余时间抽纯函数');
+  assert.match(source, /function formatResetCountdown\(ms\)/, '倒计时格式抽纯函数');
+  assert.match(source, /setInterval\(\(\) => setResetTick\(\(n\) => n \+ 1\), 30000\)/, '每 30 秒重算');
+  const blockStart = source.indexOf('const renderUsageLine = (s) =>');
+  const blockEnd = source.indexOf('const setPref', blockStart);
+  const usageBlock = blockStart >= 0 && blockEnd > blockStart ? source.slice(blockStart, blockEnd) : '';
+  assert.ok(usageBlock, '找到来源行渲染块');
+  assert.match(usageBlock, /resetRemainingMs\(m\.resetsAt, Date\.now\(\)\)/, '用每个窗口的 resetsAt 算剩余');
+  assert.match(usageBlock, /formatResetCountdown\(/, '格式化成短倒计时');
+  assert.match(usageBlock, /'重置 ' \+ resets\.map/, '第二行以「重置」开头');
+  assert.match(usageBlock, /flexDirection: 'column'/, '同一个来源框内上下两行');
 });

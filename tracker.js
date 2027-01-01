@@ -345,6 +345,21 @@ function windowMetric(w) {
   return null;
 }
 
+// cost-meter 的窗口若带合法 ISO 重置时间就带给客户端算倒计时；缺失/非法不写。
+function windowResetAt(w) {
+  if (!w || typeof w !== 'object') return null;
+  const raw = typeof w.resetsAt === 'string' ? w.resetsAt.trim() : '';
+  if (!raw) return null;
+  return Number.isFinite(Date.parse(raw)) ? raw : null;
+}
+
+function windowMetricEntry(label, w) {
+  const value = windowMetric(w);
+  if (!value) return null;
+  const resetsAt = windowResetAt(w);
+  return resetsAt ? { label, value, resetsAt } : { label, value };
+}
+
 function windowDetail(label, w) {
   if (w && w.unlimited === true) return label + ' 不限量';
   if (w && typeof w.percent === 'number' && Number.isFinite(w.percent)) {
@@ -370,8 +385,8 @@ function codingPlanSource(providerId, entry) {
     const wLabel = PLAN_WINDOW_LABELS[key] || key;
     parts.push(wLabel + ' ' + remain);
     details.push(windowDetail(wLabel, w));
-    const metric = windowMetric(w);
-    if (metric) metrics.push({ label: wLabel, value: metric });
+    const entry = windowMetricEntry(wLabel, w);
+    if (entry) metrics.push(entry);
   }
   if (parts.length === 0) return null;
   return { id: 'plan:' + providerId, kind: 'plan', label, text: label + ' ' + parts.join(' '), title: label + ' 套餐 · ' + details.join(' · '), metrics };
@@ -390,8 +405,8 @@ function goQuotaSource(entry) {
     if (!remain) continue;
     parts.push(label + ' ' + remain);
     details.push(windowDetail(label, w));
-    const metric = windowMetric(w);
-    if (metric) metrics.push({ label: label, value: metric });
+    const entry = windowMetricEntry(label, w);
+    if (entry) metrics.push(entry);
   }
   if (parts.length === 0) return null;
   return { id: 'go', kind: 'plan', label: 'OpenCode Go', text: 'OpenCode Go ' + parts.join(' '), title: 'OpenCode Go 套餐 · ' + details.join(' · '), metrics };
@@ -421,8 +436,8 @@ function gatewayQuotaSources(list) {
         const wLabel = typeof w?.label === 'string' && w.label.trim() ? w.label.trim() : (w?.id || '额度');
         parts.push(wLabel + ' ' + remain);
         details.push(windowDetail(wLabel, w));
-        const metric = windowMetric(w);
-        if (metric) metrics.push({ label: wLabel, value: metric });
+        const entry = windowMetricEntry(wLabel, w);
+        if (entry) metrics.push(entry);
       }
       // 有些订阅账号只报积分（例如 credits 余额），没有百分比窗口。
       if (parts.length === 0) {

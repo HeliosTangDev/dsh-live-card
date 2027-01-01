@@ -169,6 +169,30 @@ window.__ModuleLoader__.load({
       return base + Math.max(0, t - at);
     }
 
+    // 重置倒计时（2026-12-30 本人定版式：每个来源框里单独一行小字）：
+    // 合法且未到期的 resetsAt 返回剩余毫秒，其他情况 null（不显示）。
+    function resetRemainingMs(resetsAt, now) {
+      if (typeof resetsAt !== 'string' || !resetsAt.trim()) return null;
+      const at = Date.parse(resetsAt);
+      if (!Number.isFinite(at)) return null;
+      const t = Number.isFinite(now) ? now : Date.now();
+      const ms = at - t;
+      return ms > 0 ? ms : null;
+    }
+
+    // 短倒计时：天/时/分；不足 1 分钟显示「不到1分」；非正返回空串。
+    function formatResetCountdown(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return '';
+      const totalMin = Math.floor(ms / 60000);
+      if (totalMin <= 0) return '不到1分';
+      const d = Math.floor(totalMin / 1440);
+      const h = Math.floor((totalMin % 1440) / 60);
+      const m = totalMin % 60;
+      if (d > 0) return d + '天' + (h > 0 ? h + '时' : '');
+      if (h > 0) return h + '时' + (m > 0 ? m + '分' : '');
+      return m + '分';
+    }
+
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor((ms || 0) / 1000));
       const m = Math.floor(total / 60);
@@ -494,6 +518,7 @@ window.__ModuleLoader__.load({
       const [listOpen, setListOpen] = useState(true);
       const [draftIds, setDraftIds] = useState([]);
       const [, setElapsedTick] = useState(0);
+      const [, setResetTick] = useState(0);
       // 标题来自会话列表 hook（0.5.1 及以前就是这样）；store 快照与宿主标题只作兜底。
       const sessionStoreHook = typeof useSessions === 'function' ? useSessions((s) => s) : null;
       const sessionsById = (sessionStoreHook && sessionStoreHook.byId) || (storeSnap && storeSnap.byId) || null;
@@ -557,6 +582,12 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => setElapsedTick((n) => n + 1), 250);
         return () => clearInterval(timer);
       }, [view && view.active]);
+
+      // 重置倒计时按 30 秒粒度刷新（分钟级显示）；只在需要时重算，不发宿主请求。
+      useEffect(() => {
+        const timer = setInterval(() => setResetTick((n) => n + 1), 30000);
+        return () => clearInterval(timer);
+      }, []);
 
       useEffect(() => {
         reportClient({
@@ -757,6 +788,12 @@ window.__ModuleLoader__.load({
           values.push(h('span', { key: 'text', style: { color: '#cbd5e1', fontWeight: 500 } }, s.text));
         }
         if (badge) values.push(h('span', { key: 'peak', title: line && line.peak ? line.peak.title : '', style: { fontSize: captionSize, fontWeight: 700, color: peakColor } }, badge));
+        const resets = [];
+        for (const m of metrics) {
+          const remain = resetRemainingMs(m.resetsAt, Date.now());
+          const text = formatResetCountdown(remain);
+          if (text) resets.push((m.label ? m.label + ' ' : '') + text + '后');
+        }
         return h(
           'span',
           {
@@ -764,10 +801,7 @@ window.__ModuleLoader__.load({
             title: s.title || '',
             style: {
               display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              columnGap: 18,
+              flexDirection: 'column',
               rowGap: 2,
               width: '100%',
               boxSizing: 'border-box',
@@ -779,8 +813,15 @@ window.__ModuleLoader__.load({
               lineHeight: 1.35,
             },
           },
-          caption ? h('span', { key: 'caption', style: { fontSize: captionSize, color: '#94a3b8', whiteSpace: 'nowrap' } }, caption) : h('span', { key: 'caption', style: { width: 0 } }),
-          h('span', { key: 'values', style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'flex-end', columnGap: 6, rowGap: 2, marginLeft: 'auto' } }, values),
+          h(
+            'span',
+            { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 18, rowGap: 2 } },
+            caption ? h('span', { key: 'caption', style: { fontSize: captionSize, color: '#94a3b8', whiteSpace: 'nowrap' } }, caption) : h('span', { key: 'caption', style: { width: 0 } }),
+            h('span', { key: 'values', style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'flex-end', columnGap: 6, rowGap: 2, marginLeft: 'auto' } }, values),
+          ),
+          resets.length
+            ? h('span', { key: 'reset-line', style: { fontSize: captionSize, color: '#94a3b8' } }, '重置 ' + resets.map((x) => x).join(' · '))
+            : null,
         );
       };
       const secondRow = visibleSources.length
@@ -1062,6 +1103,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown } };
   },
 });
