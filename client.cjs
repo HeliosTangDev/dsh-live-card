@@ -99,9 +99,10 @@ window.__ModuleLoader__.load({
       return peak && typeof peak.label === 'string' ? peak.label.trim() : '';
     }
 
-    // 草稿会话（2026-12-30 本人选 A）：DSH 把每个会话的文字草稿存在 localStorage 的
-    // `dsh.conversation.<sessionId>`（值为 {draft:{text,references},...}）。只认文字非空的；
-    // 图片/附件不跨会话保留，不纳入。键或结构变了就跳过，不抛错。
+    // 草稿会话（2026-12-30 本人选 A；2027-01-02 补附件）：DSH 把每个会话的文字草稿存在 localStorage 的
+    // `dsh.conversation.<sessionId>`（值为 {draft:{text,references},...}），只认文字非空的；图片/文件附件草稿
+    // 只在渲染器内存里（不写 localStorage），由 attachmentDraftSessionIds 读 sessions.retainInfo 的 retainedBy.draft。
+    // 键或结构变了就跳过，不抛错。
     const DRAFT_KEY_PREFIX = 'dsh.conversation.';
     function draftSessionIds(storage) {
       const out = [];
@@ -121,6 +122,37 @@ window.__ModuleLoader__.load({
         }
       } catch {}
       return out.sort();
+    }
+
+    // 附件（图片/文件）草稿只在 DSH 渲染器内存里（InputHub.shells + ConversationController.draftAttachments），
+    // 不写 localStorage；DSH 对有附件草稿的会话做 sessions.retain(id,{source:'draft'}) 保住它。
+    // 沿用 DSH 自己的判据（InputHub.draftHeldSessions）：retainInfo(id).getSnapshot().retainedBy.draft > 0。
+    function attachmentDraftSessionIds(model, retainInfo) {
+      const out = [];
+      try {
+        const byId = model && typeof model === 'object' && model.byId && typeof model.byId === 'object' ? model.byId : null;
+        if (!byId || typeof retainInfo !== 'function') return out;
+        for (const sid of Object.keys(byId)) {
+          if (typeof sid !== 'string' || !sid.startsWith('session-')) continue;
+          try {
+            const store = retainInfo(sid);
+            const snap = store && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null;
+            const held = snap && snap.retainedBy && typeof snap.retainedBy === 'object' ? snap.retainedBy.draft : 0;
+            if (typeof held === 'number' && held > 0) out.push(sid);
+          } catch {}
+        }
+      } catch {}
+      return out.sort();
+    }
+
+    // 文字草稿（localStorage）与附件草稿（内存）合并去重；当前会话的排除仍由 mergeDraftRows 处理。
+    function mergeDraftIds(textIds, attachmentIds) {
+      const out = new Set();
+      for (const list of [textIds, attachmentIds]) {
+        if (!Array.isArray(list)) continue;
+        for (const id of list) if (typeof id === 'string' && id.startsWith('session-')) out.add(id);
+      }
+      return Array.from(out).sort();
     }
 
     // 把有草稿的会话合进列表：已有行加 hasDraft；宿主没列出的补一行「✎ 草稿」；当前会话不列。
@@ -566,7 +598,15 @@ window.__ModuleLoader__.load({
         const refreshDrafts = () => {
           let storage = null;
           try { storage = window.localStorage; } catch {}
-          const next = draftSessionIds(storage);
+          let attachDraftIds = [];
+          try {
+            const sessionsSvc = ctxService('sessions');
+            const listStore = sessionsSvc && sessionsSvc.list;
+            const model = listStore && typeof listStore.getSnapshot === 'function' ? listStore.getSnapshot() : null;
+            const retainInfo = sessionsSvc && typeof sessionsSvc.retainInfo === 'function' ? (id) => sessionsSvc.retainInfo(id) : null;
+            attachDraftIds = attachmentDraftSessionIds(model, retainInfo);
+          } catch {}
+          const next = mergeDraftIds(draftSessionIds(storage), attachDraftIds);
           setDraftIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
         };
         refreshDrafts();
@@ -1116,6 +1156,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown } };
+    return { name: 'live-card-client', inject: ['slots', 'uiWorkspace', 'sessions'], apply, __pure: { decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, attachmentDraftSessionIds, mergeDraftIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown } };
   },
 });

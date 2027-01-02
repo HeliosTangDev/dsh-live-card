@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.51（2027-01-02）
+
+- 草稿识别补上图片/文件附件草稿（本人 2027-01-02 要求）：`client.cjs` 新增纯函数 `attachmentDraftSessionIds(model, retainInfo)`（`sessions.retainInfo(id).getSnapshot().retainedBy.draft > 0`，与 DSH `InputHub.draftHeldSessions()` 同判据）与 `mergeDraftIds(textIds, attachmentIds)`；现有 1 秒草稿扫描把 localStorage 文字草稿与内存附件草稿合并去重后进列表，附件草稿会话同样标「✎ 草稿」；`sessions` 无该能力或抛错时退回只认文字草稿。附件草稿仅本次运行有效（DSH 不持久化图片），不改 DSH。
+- 测试：client-decide 新增 2 条（附件草稿判据与异常兜底、合并去重/丢非法项）；client-source 更新纯函数导出并新增判据/合并断言（先 RED 4 条失败后 GREEN）；全量 126 条 PASS、`node --check` 通过；待本人重载确认。
+
 ## 0.5.50（2027-01-02）
 
 - 倒计时只强调时间（本人澄清本意）：`client.cjs` 的 `reset-line` 拆成多段——「重置」、分隔符与类型标签（`5h`/`周`）保持原弱灰 `#94a3b8`，只有时间值（如「4时57分后」「6天22时后」）用提亮色 `#cbd5e1`；文字内容、字号、位置不变，不加粗。

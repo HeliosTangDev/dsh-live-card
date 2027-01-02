@@ -25,6 +25,8 @@ const usageCaption = api.__pure.usageCaption;
 const usageMetrics = api.__pure.usageMetrics;
 const peakBadge = api.__pure.peakBadge;
 const draftSessionIds = api.__pure.draftSessionIds;
+const attachmentDraftSessionIds = api.__pure.attachmentDraftSessionIds;
+const mergeDraftIds = api.__pure.mergeDraftIds;
 const mergeDraftRows = api.__pure.mergeDraftRows;
 const liveElapsedMs = api.__pure.liveElapsedMs;
 const resetRemainingMs = api.__pure.resetRemainingMs;
@@ -233,6 +235,31 @@ test('mergeDraftRows：已有行加标记、缺行补草稿行、当前会话不
   const missingTitle = mergeDraftRows([], ['session-x'], null, () => null);
   assert.equal(missingTitle.length, 1);
   assert.equal(missingTitle[0].title, null);
+});
+
+test('attachmentDraftSessionIds：只把 retainedBy.draft > 0 的会话算附件草稿', () => {
+  const model = { byId: { 'session-b': {}, 'session-a': {}, 'session-c': {}, 'session-zero': {}, 'not-session': {} } };
+  const snaps = {
+    'session-a': { retainedBy: { draft: 2, mainView: 1 } },
+    'session-b': { retainedBy: { draft: 0 } },
+    'session-c': { retainedBy: { draft: '1' } },
+    'session-zero': { retainedBy: {} },
+    'not-session': { retainedBy: { draft: 1 } },
+  };
+  const retainInfo = (id) => ({ getSnapshot: () => snaps[id] });
+  assert.deepEqual(attachmentDraftSessionIds(model, retainInfo), ['session-a']);
+  assert.deepEqual(attachmentDraftSessionIds(null, retainInfo), []);
+  assert.deepEqual(attachmentDraftSessionIds({ byId: null }, retainInfo), []);
+  assert.deepEqual(attachmentDraftSessionIds(model, null), []);
+  assert.deepEqual(attachmentDraftSessionIds(model, () => { throw new Error('x'); }), []);
+  assert.deepEqual(attachmentDraftSessionIds(model, (id) => (id === 'session-a' ? { getSnapshot: () => { throw new Error('x'); } } : { getSnapshot: () => ({ retainedBy: { draft: 0 } }) })), []);
+});
+
+test('mergeDraftIds：合并文字草稿与附件草稿、去重排序、丢掉非法项', () => {
+  assert.deepEqual(mergeDraftIds(['session-b', 'session-a'], ['session-c', 'session-a']), ['session-a', 'session-b', 'session-c']);
+  assert.deepEqual(mergeDraftIds(null, ['session-x']), ['session-x']);
+  assert.deepEqual(mergeDraftIds(['session-y'], undefined), ['session-y']);
+  assert.deepEqual(mergeDraftIds(['bad', 3, null], ['other']), []);
 });
 
 test('liveElapsedMs：活跃时按快照锚点本地补差值，非活跃冻结，回拨不倒退', () => {

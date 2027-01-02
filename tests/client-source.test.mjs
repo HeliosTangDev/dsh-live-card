@@ -94,7 +94,7 @@ test('client.cjs：切换会话时上报 activeId 与 store 键名', () => {
 test('client.cjs：完成音判定抽成纯函数、状态放 ref', () => {
   assert.match(source, /function decideDoneChime\(/, '判定必须是纯函数，便于单测');
   assert.match(source, /const chimeState = useRef\(null\)/, '状态集中在 ref');
-  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown \}/, '把纯函数导出给单测');
+  assert.match(source, /__pure: \{ decideDoneChime, pickSelfSession, volumeGain, visibleUsageSources, toggleUsageHidden, usageCaption, usageMetrics, peakBadge, draftSessionIds, attachmentDraftSessionIds, mergeDraftIds, mergeDraftRows, liveElapsedMs, resetRemainingMs, formatResetCountdown \}/, '把纯函数导出给单测');
   assert.match(source, /doneList/, '完成列表来自宿主');
 });
 
@@ -267,9 +267,14 @@ test('client.cjs：一类来源一行并各有一个框、来源名靠左数值�
   assert.match(usageBlock, /peakBadge\(line && line\.peak\)/, '单字峰谷随官方余额框显示');
 });
 
-test('client.cjs：非当前会话有文字草稿时在会话列表标「✎ 草稿」', () => {
+test('client.cjs：非当前会话有文字或附件草稿时在会话列表标「✎ 草稿」', () => {
   assert.match(source, /const DRAFT_KEY_PREFIX = 'dsh\.conversation\.'/, '按会话草稿键前缀');
   assert.match(source, /function draftSessionIds\(storage\)/, '草稿读取抽纯函数');
+  assert.match(source, /function attachmentDraftSessionIds\(model, retainInfo\)/, '附件草稿读取抽纯函数');
+  assert.match(source, /function mergeDraftIds\(textIds, attachmentIds\)/, '两类草稿合并抽纯函数');
+  assert.match(source, /retainedBy\.draft/, '按 retainedBy.draft 判附件草稿');
+  assert.match(source, /attachmentDraftSessionIds\(model, retainInfo\)/, '刷新时读取附件草稿信号');
+  assert.match(source, /const next = mergeDraftIds\(draftSessionIds\(storage\), attachDraftIds\)/, '合并文字与附件草稿后进列表');
   assert.match(source, /function mergeDraftRows\(rows, draftIds, currentId, resolveTitle\)/, '合并抽纯函数');
   assert.match(source, /const listRows = mergeDraftRows\(sessionsDetail, draftIds,/, '列表合并草稿会话');
   assert.match(source, /'✎ 草稿'/, '行内标草稿');
