@@ -87,7 +87,9 @@ window.__ModuleLoader__.load({
       for (const m of source.metrics) {
         if (!m || typeof m !== 'object') continue;
         if (typeof m.value !== 'string' || !m.value.trim()) continue;
-        out.push({ label: typeof m.label === 'string' ? m.label : '', value: m.value });
+        const item = { label: typeof m.label === 'string' ? m.label : '', value: m.value };
+        if (typeof m.resetsAt === 'string' && m.resetsAt.trim()) item.resetsAt = m.resetsAt;
+        out.push(item);
       }
       return out;
     }

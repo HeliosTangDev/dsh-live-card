@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.48（2027-01-02）
+
+- 修复重置倒计时一直不显示：`client.cjs` 的 `usageMetrics()` 清洗 `metrics` 时只保留 `label`/`value`，把 `tracker.usageSources` 传来的 `resetsAt` 丢掉，导致 `resetRemainingMs(m.resetsAt, …)` 永远拿不到时间。修复为保留非空 `resetsAt` 字符串；新增回归断言（`usageMetrics` 不得丢 `resetsAt`）。
+- 全量 124 条测试 PASS（client-decide 23、client-source 46、session-order 4、tracker 34、usage-refresh 17），`node --check` 通过；需重载插件确认倒计时行出现。
+
 ## 0.5.47（2027-01-02）
 
 - 额度重置倒计时（本人定版式：单开一行放在对应来源框内）：`tracker.usageSources` 的窗口 `metrics` 带合法 `resetsAt`（缺失/非法不写）；客户端新增 `resetRemainingMs(resetsAt, now)` / `formatResetCountdown(ms)` 纯函数并导出 `__pure`。每个来源框改为上下两行：主行仍是来源名靠左、数值整组靠右；有有效倒计时时第二行弱色小字「重置 5h 4时53分后 · 周 2天17时后」；过期/非法不显示；每 30 秒按本机时间重算；不新增宿主请求。只改 `tracker.js`/`client.cjs` 及测试、文档。

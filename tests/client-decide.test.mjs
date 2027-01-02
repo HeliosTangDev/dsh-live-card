@@ -270,6 +270,8 @@ test('usageCaption/usageMetrics：官方余额标「余额」，套餐/自定义
   assert.equal(usageCaption(null), '');
   const ms = usageMetrics({ metrics: [{ label: '5h', value: '100%' }, { label: '周', value: '41%' }, { label: 'x' }, null] });
   assert.deepEqual(ms, [{ label: '5h', value: '100%' }, { label: '周', value: '41%' }]);
+  const withReset = usageMetrics({ metrics: [{ label: '5h', value: '100%', resetsAt: '2027-01-02T12:00:00Z' }] });
+  assert.equal(withReset[0].resetsAt, '2027-01-02T12:00:00Z', 'resetsAt 不能在客户端清洗时丢掉');
   assert.deepEqual(usageMetrics({ text: 'MiniMax 5h 剩100%' }), [], '没有 metrics 时退回纯文本，不瞎拆');
   assert.deepEqual(usageMetrics(null), []);
 });
