@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.49（2027-01-02）
+
+- 重置倒计时行提亮（本人选 A）：`client.cjs` 来源框第二行倒计时颜色从 `#94a3b8` 改为 `#cbd5e1`（与框内说明文字同级）；字号、版式、30 秒重算与显示条件都不变，不加粗、不换强调色。
+- 测试：client-source 的倒计时版式用例新增颜色断言（先 RED 后 GREEN）；全量 124 条 PASS、`node --check` 通过；重载确认待办。
+
 ## 0.5.48（2027-01-02）
 
 - 修复重置倒计时一直不显示：`client.cjs` 的 `usageMetrics()` 清洗 `metrics` 时只保留 `label`/`value`，把 `tracker.usageSources` 传来的 `resetsAt` 丢掉，导致 `resetRemainingMs(m.resetsAt, …)` 永远拿不到时间。修复为保留非空 `resetsAt` 字符串；新增回归断言（`usageMetrics` 不得丢 `resetsAt`）。

@@ -296,5 +296,6 @@ test('client.cjs：重置倒计时单开一行放在对应来源框内', () => {
   assert.match(usageBlock, /resetRemainingMs\(m\.resetsAt, Date\.now\(\)\)/, '用每个窗口的 resetsAt 算剩余');
   assert.match(usageBlock, /formatResetCountdown\(/, '格式化成短倒计时');
   assert.match(usageBlock, /'重置 ' \+ resets\.map/, '第二行以「重置」开头');
+  assert.match(usageBlock, /key: 'reset-line'[^}]*color: '#cbd5e1'/, '倒计时行用提亮后的颜色 #cbd5e1');
   assert.match(usageBlock, /flexDirection: 'column'/, '同一个来源框内上下两行');
 });

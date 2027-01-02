@@ -822,7 +822,7 @@ window.__ModuleLoader__.load({
             h('span', { key: 'values', style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'flex-end', columnGap: 6, rowGap: 2, marginLeft: 'auto' } }, values),
           ),
           resets.length
-            ? h('span', { key: 'reset-line', style: { fontSize: captionSize, color: '#94a3b8' } }, '重置 ' + resets.map((x) => x).join(' · '))
+            ? h('span', { key: 'reset-line', style: { fontSize: captionSize, color: '#cbd5e1' } }, '重置 ' + resets.map((x) => x).join(' · '))
             : null,
         );
       };
