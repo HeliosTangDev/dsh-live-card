@@ -142,6 +142,23 @@ export function mapEvent(type, data) {
   }
 }
 
+// 网关待处理远端事件（getPendingRemoteEvents() 的 {event, agentId}）→ 会话阶段 Map。
+// DSH 的 pendingInput 用同一组事件：approval/request=审批；user-questions/request=提问
+// （CUA 的「允许智能体自动操作此应用吗」经 questions.ask 发出，走这个事件，不是 approval/request）。
+// 同一会话同时有审批和提问时取审批；其余事件/缺 agentId 的忽略。
+export function pendingInputPhases(events) {
+  const out = new Map();
+  if (!Array.isArray(events)) return out;
+  for (const item of events) {
+    if (!item || typeof item !== 'object') continue;
+    const sid = item.agentId === undefined || item.agentId === null ? '' : String(item.agentId);
+    if (!sid) continue;
+    if (item.event === 'approval/request') out.set(sid, 'waiting_approval');
+    else if (item.event === 'user-questions/request' && !out.has(sid)) out.set(sid, 'waiting_input');
+  }
+  return out;
+}
+
 const ACTIVE_PHASES = new Set(['thinking', 'running_tool', 'waiting_approval', 'waiting_input', 'streaming']);
 
 export function reduce(state, event) {

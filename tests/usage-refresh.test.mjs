@@ -174,6 +174,40 @@ test('网关审批：pending remote events 驱动待审批状态', async () => {
   assert.equal(snapshot(routes, '?sessionId=s1').view.phase, 'running_tool', '审批处理完要回到执行中');
 });
 
+test('网关提问：user-questions/request 驱动待答状态，审批优先，清空后回执行中', async () => {
+  const routes = [];
+  const handlers = new Map();
+  let pending = [];
+  const gateway = { getPendingRemoteEvents: () => pending };
+  const ctx = {
+    on: (n, fn) => { handlers.set(n, fn); return () => {}; },
+    inject: (deps, fn) => {
+      if (deps.includes('typertGateway')) fn({ typertGateway: gateway });
+      if (deps.includes('costMeter')) fn({ costMeter: { getLocalState: async () => null } });
+      if (deps.includes('webServer')) fn({ webServer: { register: (r) => { routes.push(r); return () => {}; } } });
+      return () => {};
+    },
+    effect: (fn) => fn(),
+  };
+  apply(ctx, {});
+  await tick();
+  const onEvent = handlers.get('session/event');
+  onEvent({ sessionId: 's1', now: Date.now() }, { type: 'tool/call', data: { name: 'cua_run_code' } });
+  assert.equal(snapshot(routes, '?sessionId=s1').view.phase, 'running_tool');
+
+  pending = [{ event: 'user-questions/request', agentId: 's1' }];
+  onEvent({ sessionId: 's1', now: Date.now() }, { type: 'step/start' });
+  assert.equal(snapshot(routes, '?sessionId=s1').view.phase, 'waiting_input', 'CUA 应用审批是 user-questions/request，应显示待答而不是执行工具');
+
+  pending = [{ event: 'user-questions/request', agentId: 's1' }, { event: 'approval/request', agentId: 's1' }];
+  onEvent({ sessionId: 's1', now: Date.now() }, { type: 'step/start' });
+  assert.equal(snapshot(routes, '?sessionId=s1').view.phase, 'waiting_approval', '同一会话审批优先');
+
+  pending = [];
+  onEvent({ sessionId: 's1', now: Date.now() }, { type: 'step/end' });
+  assert.equal(snapshot(routes, '?sessionId=s1').view.phase, 'running_tool', '提问处理完回到执行中');
+});
+
 test('客户端自报：report 路由写入 debug.client', async () => {
   const { ctx, routes } = makeCtx();
   apply(ctx, {});

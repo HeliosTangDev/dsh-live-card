@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.5.52（2027-01-02）
+
+- 识别 CUA 应用权限等用户提问为待处理：`tracker.js` 新增 `pendingInputPhases(events)`，把网关 `getPendingRemoteEvents()` 的 `approval/request` 映射为 `waiting_approval`、`user-questions/request` 映射为 `waiting_input`（同一会话审批优先；缺 agentId/无关事件忽略）；`index.js` 的 `pollGateway` 改为按该 Map 同时驱动「待审批」与「待答」，待处理清空且阶段未变时回到 `running_tool`。CUA 的「允许智能体自动操作此应用吗」走 `questions.ask` → `user-questions/request`，以前卡片只剩「执行工具」，现在显示「待答」（与 DSH 原生会话列表「待回答」同义；不是「待审批」）。
+- 测试：tracker 新增 1 条（映射/优先级/忽略非法）；usage-refresh 新增 1 条（网关提问→待答、审批优先、清空回执行中）；先 RED 2 条失败后 GREEN；全量 128 条 PASS（client-decide 25、client-source 46、session-order 4、tracker 35、usage-refresh 18），`node --check` 通过；待本人重载确认。
+
 ## 0.5.51（2027-01-02）
 
 - 草稿识别补上图片/文件附件草稿（本人 2027-01-02 要求）：`client.cjs` 新增纯函数 `attachmentDraftSessionIds(model, retainInfo)`（`sessions.retainInfo(id).getSnapshot().retainedBy.draft > 0`，与 DSH `InputHub.draftHeldSessions()` 同判据）与 `mergeDraftIds(textIds, attachmentIds)`；现有 1 秒草稿扫描把 localStorage 文字草稿与内存附件草稿合并去重后进列表，附件草稿会话同样标「✎ 草稿」；`sessions` 无该能力或抛错时退回只认文字草稿。附件草稿仅本次运行有效（DSH 不持久化图片），不改 DSH。

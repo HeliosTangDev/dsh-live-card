@@ -6,7 +6,7 @@ import path from 'node:path';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows, sessionListPhase, taskbarColorFor } from './tracker.js';
+import { normalizeConfig, reduce, statusView, createState, usageView, usageLine, othersSummary, othersList, sessionRows, sessionListPhase, taskbarColorFor, pendingInputPhases } from './tracker.js';
 
 export const name = 'live-card';
 export const inject = [];
@@ -182,41 +182,43 @@ export function apply(ctx, rawConfig) {
     }
   };
   let gateway = null;
-  let pendingApprovalIds = new Set();
-  // DSH 自己判断「有没有待审批」用的就是网关的 pending remote events（见 dsh-api-session-controller 的 pendingInput），
+  let pendingInputBySid = new Map();
+  // DSH 自己判断「有没有待审批/待回答」用的就是网关的 pending remote events（见 dsh-api-session-controller 的
+  // pendingInput）：approval/request=审批，user-questions/request=提问（CUA 的「允许智能体自动操作此应用吗」
+  // 经 questions.ask 发出，落在 user-questions/request；2027-01-02 补上）。
   // 会话事件里的 approval/asked 实测不一定送到插件，所以这里直接问网关。
   const pollGateway = () => {
     if (!gateway || typeof gateway.getPendingRemoteEvents !== 'function') return;
-    let next = new Set();
+    let next = new Map();
     try {
-      for (const item of gateway.getPendingRemoteEvents()) {
-        if (item && item.event === 'approval/request') next.add(String(item.agentId));
-      }
+      next = pendingInputPhases(gateway.getPendingRemoteEvents());
     } catch {
       return;
     }
     const now = Date.now();
     let changed = false;
-    for (const sid of next) {
+    for (const [sid, pendingPhase] of next) {
       const state = states.get(sid);
       if (!state) continue;
-      if (state.phase !== 'waiting_approval') {
-        states.set(sid, { ...state, phase: 'waiting_approval', updatedAt: now });
-        approvalSeen.count += 1;
-        approvalSeen.lastAt = now;
-        approvalSeen.sub = 'approval/request';
+      if (state.phase !== pendingPhase) {
+        states.set(sid, { ...state, phase: pendingPhase, updatedAt: now });
+        if (pendingPhase === 'waiting_approval') {
+          approvalSeen.count += 1;
+          approvalSeen.lastAt = now;
+          approvalSeen.sub = 'approval/request';
+        }
         changed = true;
       }
     }
-    for (const sid of pendingApprovalIds) {
+    for (const [sid, prevPhase] of pendingInputBySid) {
       if (next.has(sid)) continue;
       const state = states.get(sid);
-      if (state && state.phase === 'waiting_approval') {
+      if (state && state.phase === prevPhase) {
         states.set(sid, { ...state, phase: 'running_tool', updatedAt: now });
         changed = true;
       }
     }
-    pendingApprovalIds = next;
+    pendingInputBySid = next;
     if (changed) {
       revision += 1;
       wakeWaiters();

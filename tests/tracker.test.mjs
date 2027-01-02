@@ -5,6 +5,7 @@ import {
   normalizeConfig,
   createState,
   mapEvent,
+  pendingInputPhases,
   reduce,
   statusView,
   peakPhaseAt,
@@ -21,6 +22,23 @@ import {
 } from '../tracker.js';
 
 const NOW = 1_800_000_000_000;
+
+test('pendingInputPhases：审批/提问各自映射，同一会话审批优先，无关事件忽略', () => {
+  const m = pendingInputPhases([
+    { event: 'user-questions/request', agentId: 's1' },
+    { event: 'approval/request', agentId: 's1' },
+    { event: 'approval/request', agentId: 's2' },
+    { event: 'other/request', agentId: 's3' },
+    { event: 'user-questions/request' },
+  ]);
+  assert.equal(m.get('s1'), 'waiting_approval', '审批与提问并存取审批');
+  assert.equal(m.get('s2'), 'waiting_approval');
+  assert.equal(m.has('s3'), false, '无关事件忽略');
+  assert.equal(m.size, 2, '缺 agentId 的忽略');
+  const q = pendingInputPhases([{ event: 'user-questions/request', agentId: 's9' }]);
+  assert.equal(q.get('s9'), 'waiting_input', '普通提问是待答');
+  assert.equal(pendingInputPhases(null).size, 0);
+});
 
 test('reduce: idle after done must not wipe done (unseen done stays listed)', () => {
   const done = reduce(createState('s1'), { sessionId: 's1', type: 'session/event', data: { type: 'turn/end' }, now: 1000 });
