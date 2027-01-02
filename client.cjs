@@ -794,7 +794,7 @@ window.__ModuleLoader__.load({
         for (const m of metrics) {
           const remain = resetRemainingMs(m.resetsAt, Date.now());
           const text = formatResetCountdown(remain);
-          if (text) resets.push((m.label ? m.label + ' ' : '') + text + '后');
+          if (text) resets.push({ label: m.label || '', text: text + '后' });
         }
         return h(
           'span',
@@ -822,7 +822,18 @@ window.__ModuleLoader__.load({
             h('span', { key: 'values', style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'flex-end', columnGap: 6, rowGap: 2, marginLeft: 'auto' } }, values),
           ),
           resets.length
-            ? h('span', { key: 'reset-line', style: { fontSize: captionSize, color: '#cbd5e1' } }, '重置 ' + resets.map((x) => x).join(' · '))
+            ? h(
+                'span',
+                { key: 'reset-line', style: { fontSize: captionSize, color: '#94a3b8' } },
+                '重置 ',
+                resets.map((x, i) => h(
+                  'span',
+                  { key: 'reset-' + i, style: { whiteSpace: 'nowrap' } },
+                  i > 0 ? ' · ' : '',
+                  x.label ? h('span', { key: 'reset-label', style: { color: '#94a3b8' } }, x.label + ' ') : null,
+                  h('span', { key: 'reset-time', style: { color: '#cbd5e1' } }, x.text),
+                )),
+              )
             : null,
         );
       };

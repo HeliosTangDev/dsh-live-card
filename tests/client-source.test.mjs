@@ -295,7 +295,11 @@ test('client.cjs：重置倒计时单开一行放在对应来源框内', () => {
   assert.ok(usageBlock, '找到来源行渲染块');
   assert.match(usageBlock, /resetRemainingMs\(m\.resetsAt, Date\.now\(\)\)/, '用每个窗口的 resetsAt 算剩余');
   assert.match(usageBlock, /formatResetCountdown\(/, '格式化成短倒计时');
-  assert.match(usageBlock, /'重置 ' \+ resets\.map/, '第二行以「重置」开头');
-  assert.match(usageBlock, /key: 'reset-line'[^}]*color: '#cbd5e1'/, '倒计时行用提亮后的颜色 #cbd5e1');
+  assert.match(usageBlock, /'重置 '/, '第二行以「重置」开头');
+  assert.match(usageBlock, /key: 'reset-line'[^}]*color: '#94a3b8'/, '「重置」与分隔符保持弱色 #94a3b8');
+  assert.match(usageBlock, /key: 'reset-label'[^}]*color: '#94a3b8'/, '类型标签（5h/周）保持弱色');
+  assert.doesNotMatch(usageBlock, /key: 'reset-label'[^}]*fontWeight/, '类型标签不加粗');
+  assert.match(usageBlock, /key: 'reset-time'[^}]*color: '#cbd5e1'/, '只有时间值用提亮色 #cbd5e1');
+  assert.doesNotMatch(usageBlock, /key: 'reset-time'[^}]*fontWeight/, '时间只提亮、不加粗');
   assert.match(usageBlock, /flexDirection: 'column'/, '同一个来源框内上下两行');
 });
